@@ -15,7 +15,7 @@ Developed the data storage module that saves and loads study tasks so that infor
 ### Concepts Used
 * **File Handling:** Reads from and writes to a file to store tasks permanently.
 * **Dictionaries and Lists:** Represent each task as a dictionary and keep all tasks in a list.
-* **Functions:** Split the logic into reusable parts such as `new_task()`, `describe()`, `show_tasks()`, and `show_details()`.
+* **Functions:** Split the logic into reusable parts such as `new_task()`, `describe()`, `show_tasks()`, and `show_details()`.s
 * **Conditional Statements:** `if`, `elif`, and `else`
 
 
