@@ -1,18 +1,19 @@
 # web.py - web monitoring (Week 4-5 slides): Acquire -> Structure -> Compare -> Act
 #
-#   python cli.py monitor                   read our JSON feed (API) over HTTP
-#   python cli.py monitor --source html     read the same facts from an HTML page
-#   python cli.py monitor --source sample   saved sample response, no network
+#   python cli.py monitor                   read announcements from the GitHub API
+#   python cli.py monitor --source sample   saved API response, no network
+#   python cli.py monitor --source html     saved HTML page, parsed with Beautiful Soup
 #   python cli.py watch --every 60          scheduled scan every 60 minutes
 #
-# The feed lives in our own GitHub repo (feed/ folder), so we are allowed to read it.
+# Announcements are the milestones of our own repository: each one has a title,
+# a due date and a link. GitHub publishes them through its documented REST API.
 import json
 import os
 import time
 import unicodedata
 from datetime import datetime, UTC
 from time import perf_counter
-from urllib.parse import urljoin
+from urllib.parse import urlencode, urljoin
 
 import requests                     # pip install requests
 from bs4 import BeautifulSoup       # pip install beautifulsoup4
@@ -22,36 +23,64 @@ from priority import days_left, to_istanbul
 from storage import save_tasks
 from tasks import check_task, check_title, new_task
 
-FEED_BASE = "https://raw.githubusercontent.com/vmhmtemin/study-organizer/main/feed/"
-SOURCES = {                                   # short names for --source
-    "api": FEED_BASE + "page1.json",          # documented JSON feed (first choice)
-    "html": FEED_BASE + "news.html",          # same facts inside HTML markup
-    "sample": "sample",                       # saved response: no website is contacted
-}
-ALLOWED_HOST = "https://raw.githubusercontent.com/"   # a record link must start with this
+API_URL = "https://api.github.com/repos/vmhmtemin/study-organizer/milestones"
+REPO_PAGE = "https://github.com/vmhmtemin/study-organizer/"
+ALLOWED_HOST = REPO_PAGE                      # a record link must start with this
+PER_PAGE = 10                                 # records per API page
 MAX_PAGES = 5                                 # request limit for the chain of pages
 ATTEMPTS = 3                                  # retry budget: waits of 1 s, then 2 s
 STATE_FILE = "monitor_state.json"             # what the last good scan saw
 LOG_FILE = "monitor_log.json"                 # what every scan did (also failed ones)
 
-# A saved sample response (two pages). Page 1 points to page 2 with "next".
+
+def api_page(number):
+    """Address of one API page. urlencode builds the query: no string concatenation."""
+    query = urlencode({"state": "open", "per_page": PER_PAGE, "page": number})
+    return API_URL + "?" + query
+
+
+SOURCES = {                                   # short names for --source
+    "api": api_page(1),                       # documented JSON API (first choice)
+    "sample": "sample",                       # saved API response: no website is contacted
+    "html": "sample.html",                    # saved HTML page: no website is contacted
+}
+
+# A saved API response in GitHub's milestone format (two pages).
 SAMPLE_PAGES = {
     "sample": {
         "items": [
-            {"id": "A1", "title": "  Python   Study Night  ", "url": "news.html#A1", "deadline": "2027-01-08T16:00:00+00:00"},
-            {"id": "A2", "title": "DSA Workshop", "url": "news.html#A2", "deadline": "2027-01-12T12:00:00+00:00"},
+            {"number": 1, "title": "  Python   Study Night  ", "html_url": "milestone/1", "due_on": "2027-01-08T16:00:00Z"},
+            {"number": 2, "title": "DSA Workshop", "html_url": "milestone/2", "due_on": "2027-01-12T12:00:00Z"},
         ],
         "next": "sample-page2",
     },
     "sample-page2": {
         "items": [
-            {"id": "A2", "title": "DSA Workshop", "url": "news.html#A2", "deadline": "2027-01-12T12:00:00+00:00"},
-            {"id": "A3", "title": "Differential Equations Review Session", "url": "news.html#A3", "deadline": "2027-01-15T09:00:00+00:00"},
-            {"id": "A5", "title": "Python Pizza Night", "url": "https://other.example/x", "deadline": "2027-01-10T15:00:00+00:00"},
-            {"id": "A6", "title": "Algorithm Review", "url": "news.html#A6", "deadline": "03/04/2027"},
+            {"number": 2, "title": "DSA Workshop", "html_url": "milestone/2", "due_on": "2027-01-12T12:00:00Z"},
+            {"number": 3, "title": "Differential Equations Review Session", "html_url": "milestone/3", "due_on": "2027-01-15T09:00:00Z"},
+            {"number": 4, "title": "Python Pizza Night", "html_url": "https://other.example/x", "due_on": "2027-01-10T15:00:00Z"},
+            {"number": 5, "title": "Algorithm Review", "html_url": "milestone/5", "due_on": None},
         ],
     },
 }
+
+# The same kind of facts inside a saved HTML page (Week 4, slide 11).
+SAMPLE_HTML = """
+<nav><a href="/">Home</a></nav>
+<main id="events">
+  <h1>Campus opportunities</h1>
+  <article class="notice" data-id="1">
+    <h2>  Python   Study Night  </h2>
+    <time datetime="2027-01-08T16:00:00+00:00">8 Jan, 19:00</time>
+    <a href="milestone/1">View details</a>
+  </article>
+  <article class="notice" data-id="3">
+    <h2>Differential Equations Review Session</h2>
+    <time datetime="2027-01-15T09:00:00+00:00">15 Jan, 12:00</time>
+    <a href="milestone/3">View details</a>
+  </article>
+</main>
+"""
 
 
 # ---- time helpers: keep the UTC instant, show Istanbul time ----
@@ -74,18 +103,28 @@ def istanbul_date(deadline):
 
 # ---- 1. ACQUIRE: one HTTP request with timeout, status checks and a retry budget ----
 
+def auth_headers():
+    """GitHub allows more requests with a token. The token stays out of the code."""
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if token == "":
+        return {}
+    return {"Authorization": f"Bearer {token}"}
+
+
 def fetch(url):
     """Returns (text, ""), or ("", problem). Retries only temporary failures."""
     problem = ""
     for attempt in range(1, ATTEMPTS + 1):
         wait = attempt                                   # 1 s, then 2 s (backoff)
         try:
-            r = requests.get(url, timeout=5)        # never wait forever
+            r = requests.get(url, headers=auth_headers(), timeout=5)   # never wait forever
         except (requests.ConnectionError, requests.Timeout) as error:
             problem = "no reply from the server"                    # temporary: retry
         else:
             if r.status_code == 200:
                 return r.text, ""
+            if r.status_code == 403 and r.headers.get("X-RateLimit-Remaining") == "0":
+                return "", "API request limit reached (403): try again later"
             if r.status_code in (401, 403):
                 return "", f"access denied ({r.status_code}): stop and check permission"
             if r.status_code == 404:
@@ -107,20 +146,49 @@ def fetch(url):
 
 # ---- 2. STRUCTURE: JSON or HTML -> the same list of raw records ----
 
-def parse_json(text):
-    """JSON text -> (items, next link, problem)."""
+def from_milestone(item):
+    """One GitHub milestone -> our record fields (id, title, url, deadline)."""
+    if not isinstance(item, dict):
+        return item                               # clean_record will reject it
+    record = {}
+    for ours, theirs in [("id", "number"), ("title", "title"),
+                         ("url", "html_url"), ("deadline", "due_on")]:
+        if theirs in item:
+            record[ours] = item[theirs]
+    return record
+
+
+def parse_api(text, number):
+    """API page text -> (items, next page address, problem)."""
     try:
-        data = json.loads(text)                   # JSON objects become dictionaries
-        items = data["items"]                     # read the path one container at a time
+        data = json.loads(text)                   # a JSON array becomes a Python list
     except ValueError:
         return [], "", "the response is not valid JSON"
+    if not isinstance(data, list):
+        return [], "", "the response is not a list of milestones"
+    next_page = ""
+    if len(data) == PER_PAGE:                     # a full page: there may be more
+        next_page = api_page(number + 1)
+    items = []
+    for item in data:
+        items.append(from_milestone(item))
+    return items, next_page, ""
+
+
+def parse_json_file(text):
+    """Our own saved JSON file: {"items": [...], "next": "..."}."""
+    try:
+        data = json.loads(text)
+        items = data["items"]                     # read the path one container at a time
+    except ValueError:
+        return [], "", "the file is not valid JSON"
     except (KeyError, TypeError):
-        return [], "", "the response has no 'items' list"
+        return [], "", "the file has no 'items' list"
     return items, data.get("next", ""), ""
 
 
 def parse_html(text):
-    """HTML page -> (items, next link, problem). Same record fields as the JSON feed."""
+    """HTML page -> (items, next link, problem). Same record fields as the API."""
     soup = BeautifulSoup(text, "html.parser")
     if soup.select_one("main#events") is None:   # zero cards could also mean a redesign
         return [], "", "page structure changed: main#events not found"
@@ -139,25 +207,29 @@ def parse_html(text):
     return items, next_link["href"] if next_link else "", ""
 
 
-def read_page(source):
-    """One page from the sample, a local .json file or a URL -> (items, next, problem)."""
+def read_page(source, number):
+    """One page from the API, a saved sample or a local file -> (items, next, problem)."""
     if source in SAMPLE_PAGES:
         page = SAMPLE_PAGES[source]
-        return page["items"], page.get("next", ""), ""
+        items = []
+        for item in page["items"]:
+            items.append(from_milestone(item))
+        return items, page.get("next", ""), ""
+    if source == "sample.html":
+        return parse_html(SAMPLE_HTML)
     if source.startswith("http"):
         text, problem = fetch(source)
-    else:
-        try:
-            with open(source, encoding="utf-8") as file:
-                text = file.read()
-            problem = ""
-        except FileNotFoundError:
-            return [], "", f"source '{source}' was not found"
-    if problem != "":
-        return [], "", problem
+        if problem != "":
+            return [], "", problem
+        return parse_api(text, number)
+    try:
+        with open(source, encoding="utf-8") as file:
+            text = file.read()
+    except FileNotFoundError:
+        return [], "", f"source '{source}' was not found"
     if source.endswith(".html"):
         return parse_html(text)
-    return parse_json(text)
+    return parse_json_file(text)
 
 
 def read_pages(first):
@@ -174,23 +246,21 @@ def read_pages(first):
             print("Stopped: request limit reached.")
             break
         visited.append(page)
-        items, next_page, problem = read_page(page)
+        items, next_page, problem = read_page(page, len(visited))
         if problem != "":
             return {}, [], len(visited), problem   # one failed page = the whole scan failed
         if not isinstance(items, list):
             return {}, [], len(visited), "'items' is not a list"
         for raw in items:
             if isinstance(raw, dict) and "id" in raw:
-                by_id[str(raw["id"]).strip()] = (raw, page)    # keep the page for urljoin
+                by_id[str(raw["id"]).strip()] = raw     # same ID again replaces the old copy
             else:
                 rejected.append("missing field 'id'  <- " + str(raw)[:50])
-        if next_page != "" and page.startswith("http"):
-            next_page = urljoin(page, next_page)               # relative link + page URL
         page = next_page
     return by_id, rejected, len(visited), ""
 
 
-def clean_record(raw, page):
+def clean_record(raw):
     """Returns (record, "") or (None, problem). A bad record is never repaired by guessing."""
     for field in ["id", "title", "url", "deadline"]:
         if field not in raw:
@@ -201,10 +271,11 @@ def clean_record(raw, page):
     title = unicodedata.normalize("NFC", " ".join(str(raw["title"]).split()))  # strip + split + join
     if title == "":
         return None, "title is empty"
-    base = page if page.startswith("http") else FEED_BASE
-    url = urljoin(base, str(raw["url"]).strip())
+    url = urljoin(REPO_PAGE, str(raw["url"]).strip())   # relative link + base URL
     if not url.startswith(ALLOWED_HOST):              # allowed scheme (https) and host
         return None, "link is not on the allowed host"
+    if raw["deadline"] is None:
+        return None, "no deadline given (unknown, not guessed)"
     deadline = str(raw["deadline"]).strip()
     try:
         moment = datetime.fromisoformat(deadline)
@@ -327,7 +398,7 @@ def send(title, body):
 
 def run_monitor(source, tasks):
     """One bounded scan. Returns True if it finished, False if it failed."""
-    source = SOURCES.get(source, source)
+    source = SOURCES.get(source, source)       # "api", "sample", "html" or your own source
     start = perf_counter()                                  # stopwatch: elapsed = now - start
     entry = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "source": source}
     log = load_json(LOG_FILE, [])
@@ -342,8 +413,8 @@ def run_monitor(source, tasks):
 
     records = {}
     for record_id in raws:
-        raw, page = raws[record_id]
-        record, why = clean_record(raw, page)
+        raw = raws[record_id]
+        record, why = clean_record(raw)
         if record is None:
             rejected.append(why + "  <- " + str(raw)[:50])
         else:

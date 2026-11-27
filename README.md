@@ -46,10 +46,10 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Limit login attempts.
 
 ### 6. Web Monitoring
-* Read academic announcements from our JSON feed (API) over HTTP with `requests`.
-* Read the same facts from an HTML page with Beautiful Soup (`--source html`).
-* Handle HTTP failures: timeouts, `401/403` (stop), `429` (wait), `5xx` (retry up to 3 times).
-* Follow linked pages (maximum five) and keep one record per announcement ID.
+* Read academic announcements from the GitHub REST API (the milestones of this repository) with `requests`.
+* Parse an HTML announcement page with Beautiful Soup (`--source html`).
+* Handle HTTP failures: timeouts, `401/403` and API limit (stop), `429` (wait), `5xx` (retry up to 3 times).
+* Read the API page by page (maximum five pages) and keep one record per announcement ID.
 * Validate every record: ID, cleaned title, allowed https link and a deadline with a UTC offset.
 * Compare each scan with the saved state and detect new announcements and deadline changes.
 * Create study tasks and move task deadlines automatically.
@@ -81,7 +81,6 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 | `materials.py`    | Study material importing and organization                                                           |
 | `storage.py`      | Task data storage and retrieval                                                                     |
 | `web.py`          | Web monitoring: HTTP/JSON/HTML reading, validation, change detection, tasks, notifications and scheduling |
-| `feed/`           | Our announcement feed: `page1.json`, `page2.json` (JSON API) and `news.html` (HTML page)          |
 | `requirements.txt` | Libraries to install                                                                               |
 | `contributions/`  | Individual group member contributions                                                               |
 
@@ -196,14 +195,29 @@ python cli.py materials
 ## Web Monitoring
 The Web Monitoring module (`web.py`) follows four steps: **Acquire → Structure → Compare → Act**.
 
-**1. Acquire.** Announcements come from our own feed in the `feed/` folder of this repository, so we are allowed to read it. The default source is the JSON feed (an API). The same facts are also published as an HTML page.
+**1. Acquire.** Announcements are the **milestones** of this repository. GitHub publishes them through its documented REST API, so no extra files are needed and we only read data we are allowed to read:
+
+```text
+GET https://api.github.com/repos/vmhmtemin/study-organizer/milestones?state=open&per_page=10&page=1
+```
+
+The query is built with `urlencode()`. Each milestone gives the fields we need:
+
+| **API field** | **Our field** |
+| ------------- | ------------- |
+| `number`      | `id`          |
+| `title`       | `title`       |
+| `html_url`    | `url`         |
+| `due_on`      | `deadline` (UTC) |
+
+To publish a new announcement, open **Issues → Milestones → New milestone** in the repository, write a title that contains a course keyword (for example *Python Lab 3*) and choose a due date.
 
 | **Source** | **How it is read** |
 | ---------- | ------------------ |
-| `api` (default) | `requests.get()` + `json.loads()` |
-| `html` | `requests.get()` + Beautiful Soup CSS selectors |
-| `sample` | Saved sample response, no network |
-| a URL or a `.json` file | Your own source |
+| `api` (default) | `requests.get()` + `json.loads()` on the GitHub API |
+| `sample` | Saved API response, no network |
+| `html` | Saved HTML page, parsed with Beautiful Soup CSS selectors |
+| a `.json` or `.html` file | Your own saved source |
 
 Every request has a 5-second timeout. HTTP failures get different responses:
 
@@ -211,13 +225,16 @@ Every request has a 5-second timeout. HTTP failures get different responses:
 | ------------ | ------------------------- |
 | `200` | Parse the data |
 | `401` / `403` | Stop: access is denied |
+| `403` with no requests left | Stop: the API limit is reached, try later |
 | `404` | Stop: the page does not exist |
 | `429` | Wait (`Retry-After`) and try again |
 | Timeout / `5xx` | Retry, at most 3 attempts (waits of 1 s and 2 s) |
 
+Without a token GitHub allows 60 requests per hour. To get more, set a personal access token in `GITHUB_TOKEN` (it is read from the environment, never written in the code).
+
 A failed scan never replaces the saved state with "no announcements". An empty `items` list is valid and means there are no current announcements.
 
-**2. Structure.** Records are validated before they are used: the ID must not be empty, titles are cleaned (`strip`, `split`, `join`, Unicode NFC), links are resolved with `urljoin()` and must be https on the allowed host, and deadlines need an explicit UTC offset. Pages are followed through their `next` link (maximum five pages, repeated links are detected) and each ID is kept once. If the HTML page no longer contains `main#events`, the scan stops with a "page structure changed" error.
+**2. Structure.** Records are validated before they are used: the ID must not be empty, titles are cleaned (`strip`, `split`, `join`, Unicode NFC), links are resolved with `urljoin()` and must point to this repository over https, and deadlines need an explicit UTC offset. A milestone without a due date is rejected as unknown, never guessed. A full API page means another page may follow (maximum five pages, repeated pages are detected) and each ID is kept once. If the HTML page no longer contains `main#events`, the scan stops with a "page structure changed" error.
 
 **3. Compare.** The current scan is compared with `monitor_state.json`:
 
@@ -232,9 +249,9 @@ A failed scan never replaces the saved state with "no announcements". An empty `
 
 ### Running Web Monitoring
 ```bash
-python cli.py monitor                    # JSON feed (API)
-python cli.py monitor --source html      # HTML page
-python cli.py monitor --source sample    # offline sample
+python cli.py monitor                    # GitHub API
+python cli.py monitor --source sample    # saved API response (offline)
+python cli.py monitor --source html      # saved HTML page (offline)
 python cli.py watch --every 60           # scan every 60 minutes, Ctrl+C to stop
 ```
 `watch` uses APScheduler: only one scan runs at a time, and missed scans are combined into one fresh scan.
