@@ -4,18 +4,19 @@
 #   python cli.py list
 #   python cli.py details --number 1
 #   python cli.py remind
-#   python cli.py monitor
+#   python cli.py monitor --source api
+#   python cli.py watch --every 60
 import argparse
 
 from main import account_menu, run_menu
 from materials import import_files, make_folders, show_file, show_materials
 from priority import needs_reminder, order_tasks                 # import the necessary modules and functions from other files in the project
 from storage import load_reminded, load_tasks, save_reminded, save_tasks, task_key
-from web import SOURCE, run_monitor
+from web import run_monitor, run_watch
 from tasks import (check_file, check_number, check_task, make_reminder, new_task,
                    show_details, show_tasks)
 
-COMMANDS = ["add", "list", "details", "done", "delete", "open", "import", "materials", "remind", "monitor", "menu"]  # store all available commands in a list
+COMMANDS = ["add", "list", "details", "done", "delete", "open", "import", "materials", "remind", "monitor", "watch", "menu"]  # store all available commands in a list
 
 
 def get_task(tasks, text):
@@ -84,7 +85,9 @@ def main():
     parser.add_argument("--deadline", help="YYYY-MM-DD, example 2026-12-18 (add)")
     parser.add_argument("--difficulty", help="easy, medium or hard (add)")
     parser.add_argument("--file", help="name of a file in materials/<course>/ (add, optional)")
-    parser.add_argument("--source", help="your own saved announcements file, .json (monitor, optional)")
+    parser.add_argument("--source", default="api",
+                        help="api, html, sample, a URL or a saved .json file (monitor, watch)")
+    parser.add_argument("--every", default="60", help="minutes between scans, 1-1440 (watch)")
     args = parser.parse_args()
 
     tasks = load_tasks() # read the arguments entered by the user
@@ -104,7 +107,13 @@ def main():
     elif args.command == "remind":
         remind_command(tasks)
     elif args.command == "monitor":
-        run_monitor((args.source or SOURCE).strip(), tasks)
+        run_monitor(args.source.strip(), tasks)
+    elif args.command == "watch":
+        problem = check_number(args.every.strip(), 1, 1440)
+        if problem != "":
+            print("Error:", problem)
+            return
+        run_watch(args.source.strip(), int(args.every), load_tasks)
     else:
         # details, done and open all need a task number
         task = get_task(tasks, (args.number or "").strip())

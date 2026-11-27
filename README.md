@@ -46,11 +46,15 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Limit login attempts.
 
 ### 6. Web Monitoring
-* Process academic announcements from saved pages and JSON files.
-* Validate announcement information, deadlines, and URLs.
-* Navigate multiple linked pages with duplicate prevention.
-* Detect deadline corrections and update existing tasks.
-* Automatically create tasks from relevant academic announcements.
+* Read academic announcements from our JSON feed (API) over HTTP with `requests`.
+* Read the same facts from an HTML page with Beautiful Soup (`--source html`).
+* Handle HTTP failures: timeouts, `401/403` (stop), `429` (wait), `5xx` (retry up to 3 times).
+* Follow linked pages (maximum five) and keep one record per announcement ID.
+* Validate every record: ID, cleaned title, allowed https link and a deadline with a UTC offset.
+* Compare each scan with the saved state and detect new announcements and deadline changes.
+* Create study tasks and move task deadlines automatically.
+* Send a push notification once per change (ntfy) and retry failed notifications on the next scan.
+* Run scans on a schedule (`watch`) and keep a log of every scan.
 
 ## Technologies Used
 * Python 3
@@ -60,6 +64,10 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * JSON Processing
 * Date and Time Operations
 * URL Parsing (`urllib.parse`)
+* HTTP requests (`requests`)
+* HTML parsing (Beautiful Soup)
+* Scheduling (APScheduler)
+* Push notifications (ntfy)
 
 ## Project Structure
 
@@ -72,7 +80,9 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 | `priority.py`     | Priority score calculation and task sorting                                                         |
 | `materials.py`    | Study material importing and organization                                                           |
 | `storage.py`      | Task data storage and retrieval                                                                     |
-| `web.py`          | Web monitoring, announcement validation, deadline correction detection, and automatic task creation |
+| `web.py`          | Web monitoring: HTTP/JSON/HTML reading, validation, change detection, tasks, notifications and scheduling |
+| `feed/`           | Our announcement feed: `page1.json`, `page2.json` (JSON API) and `news.html` (HTML page)          |
+| `requirements.txt` | Libraries to install                                                                               |
 | `contributions/`  | Individual group member contributions                                                               |
 
 The following folders and files are used by the application:
@@ -81,8 +91,15 @@ The following folders and files are used by the application:
 * `materials/` – Imported study materials organized by course.
 * `tasks.txt` – Stored task information.
 * `users.txt` – User account information.
+* `monitor_state.json` – Announcements seen in the last successful scan.
+* `monitor_log.json` – Result of every scan (time, pages, valid/rejected records, notifications).
 
 ## How to Use
+
+### Installation
+```bash
+pip install -r requirements.txt
+```
 
 ### Starting the Application
 ```bash
@@ -103,7 +120,9 @@ You can also use individual commands through `cli.py`.
 | `open`      | Access associated file information                    |
 | `import`    | Import study materials                                |
 | `materials` | Display imported materials                            |
-| `monitor`   | Monitor academic announcements and update study tasks |
+| `remind`    | Show reminders for tasks due within 3 days            |
+| `monitor`   | Scan academic announcements once and update study tasks |
+| `watch`     | Scan announcements on a schedule (`--every` minutes)  |
 | `menu`      | Open the application menu                             |
 
 ### Example Commands
@@ -175,23 +194,58 @@ python cli.py materials
 ```
 
 ## Web Monitoring
-The Web Monitoring module (`web.py`) helps students track academic announcements and important deadline updates.
-* Processes announcements from built-in sample pages or local JSON files.
-* Validates announcement information and allowed URLs.
-* Follows linked pages with a maximum limit of five pages.
-* Detects deadline corrections and updates existing tasks.
-* Creates new study tasks from relevant academic announcements.
+The Web Monitoring module (`web.py`) follows four steps: **Acquire → Structure → Compare → Act**.
+
+**1. Acquire.** Announcements come from our own feed in the `feed/` folder of this repository, so we are allowed to read it. The default source is the JSON feed (an API). The same facts are also published as an HTML page.
+
+| **Source** | **How it is read** |
+| ---------- | ------------------ |
+| `api` (default) | `requests.get()` + `json.loads()` |
+| `html` | `requests.get()` + Beautiful Soup CSS selectors |
+| `sample` | Saved sample response, no network |
+| a URL or a `.json` file | Your own source |
+
+Every request has a 5-second timeout. HTTP failures get different responses:
+
+| **Response** | **What the monitor does** |
+| ------------ | ------------------------- |
+| `200` | Parse the data |
+| `401` / `403` | Stop: access is denied |
+| `404` | Stop: the page does not exist |
+| `429` | Wait (`Retry-After`) and try again |
+| Timeout / `5xx` | Retry, at most 3 attempts (waits of 1 s and 2 s) |
+
+A failed scan never replaces the saved state with "no announcements". An empty `items` list is valid and means there are no current announcements.
+
+**2. Structure.** Records are validated before they are used: the ID must not be empty, titles are cleaned (`strip`, `split`, `join`, Unicode NFC), links are resolved with `urljoin()` and must be https on the allowed host, and deadlines need an explicit UTC offset. Pages are followed through their `next` link (maximum five pages, repeated links are detected) and each ID is kept once. If the HTML page no longer contains `main#events`, the scan stops with a "page structure changed" error.
+
+**3. Compare.** The current scan is compared with `monitor_state.json`:
+
+| **Comparison** | **Event** |
+| -------------- | --------- |
+| ID not seen before | New announcement → a task is created if the course matches |
+| Same ID, different deadline | Deadline changed → the task deadline is moved |
+| Same ID, different title | Renamed → the task title is updated (no alert, no duplicate task) |
+| Same ID, same deadline | No event (no repeated alert) |
+
+**4. Act.** Each event becomes a message with the title, course, deadline in Istanbul time and the link. If `STUDY_NTFY_URL` is set, the message is published to that ntfy topic; otherwise it is only shown in the terminal. A message is sent only once, and a failed notification is retried on the next scan. Every scan is written to `monitor_log.json`.
 
 ### Running Web Monitoring
-To run the monitoring system:
 ```bash
-python cli.py monitor
+python cli.py monitor                    # JSON feed (API)
+python cli.py monitor --source html      # HTML page
+python cli.py monitor --source sample    # offline sample
+python cli.py watch --every 60           # scan every 60 minutes, Ctrl+C to stop
 ```
-To process a custom JSON file:
+`watch` uses APScheduler: only one scan runs at a time, and missed scans are combined into one fresh scan.
+
+### Push Notifications (optional)
+Install the ntfy app, subscribe to a topic name that is hard to guess, then set the topic address before running the monitor:
 ```bash
-python cli.py monitor --source announcements.json
+set STUDY_NTFY_URL=https://ntfy.sh/your-topic-name        # Windows
+export STUDY_NTFY_URL=https://ntfy.sh/your-topic-name     # macOS / Linux
 ```
-**Note:** The current implementation processes saved page data and local JSON files rather than continuously fetching information from live websites.
+For a protected topic, also set `STUDY_NTFY_TOKEN`. Secrets are read from environment variables and are never written in the code.
 
 ## User Authentication
 Users can create accounts and log in through the application menu.

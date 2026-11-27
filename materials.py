@@ -1,6 +1,8 @@
 # materials.py - move files from inbox/ to materials/<course>/, list them and open them
 import os        # folders, paths and file checks
 import shutil    # moving files
+import subprocess  # starting the program that opens a file
+import sys       # which operating system we are on
 
 # course code -> full course name (shown to the user)
 COURSES = {
@@ -176,10 +178,15 @@ def open_file(course, filename):
         print("File not found:", filename)
         return
     path = os.path.join("materials", course, filename)
-    if os.name == "nt":
-        os.startfile(path)                    # Windows
-    else:
-        os.system(f'open "{path}"')           # Mac
+    try:
+        if os.name == "nt":
+            os.startfile(path)                                    # Windows
+        elif sys.platform == "darwin":
+            subprocess.run(["open", path], check=True, timeout=10)      # Mac
+        else:
+            subprocess.run(["xdg-open", path], check=True, timeout=10)  # Linux
+    except (OSError, subprocess.SubprocessError) as error:
+        print("Could not open the file:", error)
 
 
 # quick test: runs only with "python materials.py", not when another file imports it

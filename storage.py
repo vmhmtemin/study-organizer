@@ -73,26 +73,6 @@ def load_reminded(filename="reminded.txt"):
     return keys
 
 
-def save_deadlines(deadlines, filename="seen_deadlines.txt"):
-    # One line per announcement: id|deadline
-    with open(filename, "w", encoding="utf-8") as file:
-        for record_id in deadlines:
-            file.write(record_id + "|" + deadlines[record_id] + "\n")
-
-
-def load_deadlines(filename="seen_deadlines.txt"):
-    deadlines = {}
-    try:
-        with open(filename, encoding="utf-8") as file:
-            for line in file:
-                parts = line.strip().split("|")
-                if len(parts) == 2:
-                    deadlines[parts[0]] = parts[1]
-    except FileNotFoundError:
-        pass  # first scan: nothing is known yet
-    return deadlines
-
-
 # This block runs only when the file is executed directly
 # (not when it is imported from another file). It is meant as a quick test.
 if __name__ == "__main__":
