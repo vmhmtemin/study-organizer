@@ -27,7 +27,7 @@ FILE_TYPES = {
     "mp3": "Music",
 }
 
-# a file name with one of these characters is refused (it could break tasks.txt or the open command)
+# a file name with one of these characters is refused (it could break a saved line or the open command)
 BAD_CHARACTERS = '|"$`\\;&<>*?\t\r\n'
 
 

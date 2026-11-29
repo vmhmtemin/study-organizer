@@ -6,12 +6,13 @@ from materials import COURSES, get_course_files
 from priority import DIFFICULTY, days_left, get_score, needs_reminder
 
 # Characters that cannot be used in task titles
-BAD_TITLE_CHARACTERS = "|\t\r\n"      # "|" separates the fields in tasks.txt
+BAD_TITLE_CHARACTERS = "|\t\r\n"      # "|" separates the fields in reminded.txt
 
 # Create a new task and store its information in a dictionary
 def new_task(title, course, deadline, difficulty, file):
     """file = name of a file in materials/<course>/ ("" = no file)."""
     return {
+        "id": None,                 # the database gives the id when the task is saved
         "title": title,
         "course": course,
         "deadline": deadline,       # text like "2026-12-18"
@@ -124,6 +125,22 @@ def make_reminder(task):
             f"({task['deadline']}). Difficulty: {task['difficulty']}. Start now.")
 
 
+# ---- the business rule (Week 10, slide 25): one decision for one task ----
+
+def task_decision(repo, key):
+    """repo only needs get(key): a dictionary of tasks or the SqlTasks repository."""
+    task = repo.get(key)
+    if task is None:
+        return "Check task number"
+    if task["done"]:
+        return "Done: nothing to do"
+    if get_score(task) == "OVERDUE":
+        return "Overdue: ask for an extension"
+    if needs_reminder(task):
+        return "Start now"
+    return "On schedule"
+
+
 # Display all tasks as a numbered list
 def show_tasks(tasks):
     """Prints the numbered list of tasks."""
@@ -138,7 +155,7 @@ def show_tasks(tasks):
     number = 1  # Start task numbering from 1
     for task in tasks: # Iterate through every task in the list
         print()
-        print(f"{number}. {task['title']}") # Access the task title
+        print(f"{number}. {task['title']}  (id {task['id']})") # title and database id
         print(f"   Course: {task['course']}")
         print(f"   Deadline: {task['deadline']}")
         print(f"   Difficulty: {task['difficulty']}")
@@ -152,6 +169,7 @@ def show_tasks(tasks):
 # Display detailed information about one task
 def show_details(task):
     print("\n" + task["title"])
+    print("ID:", task["id"])
     print("Course:", COURSES[task["course"]])
     print("Deadline:", task["deadline"])
     print("Difficulty:", task["difficulty"])
@@ -166,3 +184,5 @@ if __name__ == "__main__":
     print(check_date("2026-13-45"))
     print(check_number("-3", 1, 7))
     print(check_task("Lab 2", "math", "2100-01-01", "hard"))
+    sample = {7: new_task("Lab 7", "python", "2000-01-01", "hard", "")}   # a dictionary as repo
+    print(task_decision(sample, 7), "|", task_decision(sample, 8))      # Overdue... | Check...
