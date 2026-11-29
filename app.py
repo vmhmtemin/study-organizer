@@ -1,6 +1,7 @@
 # app.py - the same business rule behind a web address (Week 10, slides 29-30)
 #
 #   python app.py
+#   open http://127.0.0.1:5000                  the start page
 #   open http://127.0.0.1:5000/tasks/1          the decision for task 1
 #   open http://127.0.0.1:5000/courses/python   one course and its tasks (JSON)
 #
@@ -14,6 +15,12 @@ from storage import SqlTasks, connect, course_tasks
 from tasks import task_decision
 
 app = Flask(__name__)
+
+
+@app.get("/")
+def home():
+    """The start page: which addresses this app answers."""
+    return "StudyCompass is running. Open /tasks/1 or /courses/python"
 
 
 @app.get("/tasks/<int:key>")

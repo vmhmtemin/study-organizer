@@ -170,7 +170,7 @@ def search_command(args):
 def urgent_command():
     """urgent: the open tasks with the nearest deadlines (ORDER BY ... LIMIT)."""
     today = get_today().strftime("%Y-%m-%d")
-    show_found(soonest_tasks(today, URGENT_LIMIT), f"The {URGENT_LIMIT} nearest deadlines:")
+    show_found(soonest_tasks(today, URGENT_LIMIT), f"Up to {URGENT_LIMIT} nearest deadlines:")
 
 
 def courses_command():
