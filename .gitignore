@@ -1,7 +1,5 @@
 __pycache__/
-study.db
-test_study.db
-study-backup.db
+*.db
 inbox/
 materials/
 users.txt
