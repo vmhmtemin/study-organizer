@@ -17,7 +17,7 @@ from materials import COURSES
 from storage import SqlTasks, connect, course_tasks, courses_without_tasks
 from tasks import task_decision
 
-app = Flask(_name_)
+app = Flask(__name__)
 
 
 @app.get("/")
@@ -70,5 +70,5 @@ def course_page(code):
     return {"course": course[2], "code": course[1], "tasks": items}
 
 
-if _name_ == "_main_":
+if __name__ == "__main__":
     app.run()                               # local only: http://127.0.0.1:5000
