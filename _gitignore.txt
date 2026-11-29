@@ -1,9 +1,0 @@
-__pycache__/
-*.db
-inbox/
-materials/
-users.txt
-.DS_Store
-reminded.txt
-monitor_state.json
-monitor_log.json
