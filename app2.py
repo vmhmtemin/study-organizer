@@ -71,4 +71,4 @@ def course_page(code):
 
 
 if __name__ == "__main__":
-    app.run()                               # local only: http://127.0.0.1:5000
+    app.run()                               # local only: http://127.0.0.1:5000# Course listing and task count endpoints
