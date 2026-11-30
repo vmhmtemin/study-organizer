@@ -3,6 +3,7 @@
 #   python app.py
 #   open http://127.0.0.1:5000                  the start page
 #   open http://127.0.0.1:5000/tasks/1          the decision for task 1
+#   open http://127.0.0.1:5000/courses          every course and its task count (JSON)
 #   open http://127.0.0.1:5000/courses/python   one course and its tasks (JSON)
 #
 # CLI:     python cli.py check --id 1   -> argparse receives 1
@@ -13,7 +14,7 @@ import sqlite3
 from flask import Flask                     # pip install flask
 
 from materials import COURSES
-from storage import SqlTasks, connect, course_tasks
+from storage import SqlTasks, connect, course_tasks, courses_without_tasks
 from tasks import task_decision
 
 app = Flask(__name__)
@@ -22,7 +23,7 @@ app = Flask(__name__)
 @app.get("/")
 def home():
     """The start page: which addresses this app answers."""
-    return "StudyCompass is running. Open /tasks/1 or /courses/python"
+    return "StudyCompass is running. Open /tasks/1, /courses or /courses/python"
 
 
 @app.get("/tasks/<int:key>")
@@ -36,6 +37,20 @@ def task_status(key):
     if message == "Check task number":
         return message, 404                 # no task with this id
     return message
+
+
+@app.get("/courses")
+def all_courses():
+    """The same list as: python cli.py courses. A dictionary is sent as JSON."""
+    try:
+        items = []
+        for code in COURSES:
+            course, tasks = course_tasks(code)
+            items.append({"code": course[1], "course": course[2], "tasks": len(tasks)})
+        empty = courses_without_tasks()
+    except sqlite3.Error:
+        return "Database error", 500
+    return {"courses": items, "no_tasks_yet": empty}
 
 
 @app.get("/courses/<code>")
