@@ -179,6 +179,19 @@ def show_details(task):
     else:
         print("File:", task["file"])
 
+# ---- report (Week 10, slide 9: duck typing) ----
+
+def write_report(stream, tasks):
+    """Writes a plain-text report of the tasks (already in the order to show).
+    stream can be anything with write(text): an open text file, sys.stdout (the
+    screen) or StringIO (memory, for tests). The function does not check which one."""
+    stream.write("STUDYCOMPASS REPORT\n")
+    stream.write(f"{len(tasks)} task(s)\n")
+    for task in tasks:
+        stream.write(f"- {task['title']} ({COURSES[task['course']]}), "
+                     f"deadline {task['deadline']}, {task['difficulty']}: {describe(task)}\n")
+
+
 # Run these tests only when this file is executed directly
 if __name__ == "__main__":
     print(check_date("2026-13-45"))
@@ -186,3 +199,7 @@ if __name__ == "__main__":
     print(check_task("Lab 2", "math", "2100-01-01", "hard"))
     sample = {7: new_task("Lab 7", "python", "2000-01-01", "hard", "")}   # a dictionary as repo
     print(task_decision(sample, 7), "|", task_decision(sample, 8))      # Overdue... | Check...
+    from io import StringIO
+    preview = StringIO()                                              # same function, memory stream
+    write_report(preview, [new_task("Lab 1", "dsa", "2100-01-01", "easy", "")])
+    print(preview.getvalue(), end="")

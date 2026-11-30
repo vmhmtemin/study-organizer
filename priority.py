@@ -56,16 +56,32 @@ def get_score(task):
 # determine task priority using the difficulty and urgency scores
 
 
-def is_better(task, other):
+# ---- sorting strategies (Week 10, slides 14-15) ----
+# Each strategy answers the same question: should `task` come before `other`?
+# order_tasks() receives one of them as an argument, like total(subtotal, shipping).
 
+def is_better(task, other):
+    """Default strategy: higher priority score first, then the nearer deadline."""
     if get_score(task) != get_score(other):
         return get_score(task) > get_score(other)
     return days_left(task["deadline"]) < days_left(other["deadline"])
-# compare the priority scores of the two tasks
 
 
-def order_tasks(tasks):
+def deadline_first(task, other):
+    """Second strategy: the nearer deadline first, then the higher priority score."""
+    if task["deadline"] != other["deadline"]:
+        return task["deadline"] < other["deadline"]     # YYYY-MM-DD text sorts like a date
+    return get_score(task) > get_score(other)
 
+
+SORTS = {                     # name used with "list --sort" -> strategy function
+    "score": is_better,
+    "deadline": deadline_first,
+}
+
+
+def order_tasks(tasks, better=is_better):
+    """Open tasks sorted with the chosen strategy, then overdue tasks, then done tasks."""
     waiting = []
     late = []
     finished = []
@@ -83,7 +99,7 @@ def order_tasks(tasks):
     while len(waiting) > 0:
         best = waiting[0]
         for task in waiting:
-            if is_better(task, best):    # find the highest-priority task in the waiting list
+            if better(task, best):       # the strategy decides which task is better
                 best = task
         ordered.append(best)
         waiting.remove(best)
@@ -93,3 +109,7 @@ def order_tasks(tasks):
 if __name__ == "__main__":
     print(get_score({"deadline": "2100-01-01", "difficulty": "hard", "done": False}))   # 7
     print(get_score({"deadline": "2000-01-01", "difficulty": "hard", "done": False}))   # OVERDUE
+    easy_soon = {"deadline": "2100-01-02", "difficulty": "easy", "done": False}
+    hard_late = {"deadline": "2100-01-20", "difficulty": "hard", "done": False}
+    print([t["deadline"] for t in order_tasks([hard_late, easy_soon])])                  # by score
+    print([t["deadline"] for t in order_tasks([hard_late, easy_soon], deadline_first)])  # by deadline

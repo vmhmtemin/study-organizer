@@ -23,6 +23,8 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Filter tasks by course and show only unfinished tasks.
 * Search tasks by title.
 * Show the open tasks with the nearest deadlines.
+* Sort the list by priority score or by deadline (`list --sort`).
+* Write a text report of all tasks to the screen or to a file (`export`).
 * Get a clear decision for each task (start now, on schedule, overdue, done).
 * Store all tasks in an SQLite database and back it up to a separate file.
 
@@ -59,11 +61,16 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Compare each scan with the saved state and detect new announcements and deadline changes.
 * Create study tasks and move task deadlines automatically.
 * Send a push notification once per change (ntfy) and retry failed notifications on the next scan.
+* Notification channels share one abstract `Notice` class, so a new channel needs no change in the monitor.
 * Run scans on a schedule (`watch`) and keep a log of every scan.
 
 ### 7. Web Interface
-* A small Flask app (`app.py`) shows the same task decisions and course lists in the browser.
+* A small Flask app (`app.py`) shows the same task decisions, course lists and nearest deadlines in the browser.
 * The browser and the command line use the same business rule and the same database.
+
+### 8. Desktop Window
+* A tkinter window (`gui.py`) lists the tasks; clicking a task shows its decision.
+* The window is a third entry point to the same business rule.
 
 ## Technologies Used
 * Python 3.12 or newer
@@ -79,6 +86,8 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Scheduling (APScheduler)
 * Push notifications (ntfy)
 * Web framework (Flask)
+* Desktop GUI (tkinter)
+* Abstract classes (`abc`), strategy functions and duck typing
 
 ## Project Structure
 
@@ -92,7 +101,9 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 | `materials.py`    | Study material importing and organization                                                           |
 | `storage.py`      | SQLite database: tables, saving, loading, filtering, search and backup                              |
 | `web.py`          | Web monitoring: HTTP/JSON/HTML reading, validation, change detection, tasks, notifications and scheduling |
-| `app.py`          | Flask web interface for task decisions and courses                                                  |
+| `notify.py`       | Notification channels: abstract `Notice` class, `TerminalNotice` and `NtfyNotice`                   |
+| `app.py`          | Flask web interface for task decisions, courses and nearest deadlines                               |
+| `gui.py`          | tkinter desktop window: click a task to see its decision                                            |
 | `requirements.txt` | Libraries to install                                                                               |
 | `contributions/`  | Individual group member contributions                                                               |
 
@@ -126,7 +137,7 @@ You can also use individual commands through `cli.py`.
 | **Command** | **Description**                                       |
 | ----------- | ----------------------------------------------------- |
 | `add`       | Add a new task                                        |
-| `list`      | Display tasks sorted by priority (`--course`, `--pending` to filter) |
+| `list`      | Display tasks sorted by priority (`--course`, `--pending` to filter, `--sort score` or `--sort deadline`) |
 | `details`   | View task details                                     |
 | `done`      | Mark a task as completed                              |
 | `delete`    | Delete a task                                         |
@@ -137,6 +148,7 @@ You can also use individual commands through `cli.py`.
 | `search`    | Find tasks whose title contains the given words       |
 | `urgent`    | Show the 3 open tasks with the nearest deadlines      |
 | `backup`    | Copy the whole database into another `.db` file       |
+| `export`    | Write a task report to the screen, or to a `.txt` file with `--file` |
 | `import`    | Import study materials                                |
 | `materials` | Display imported materials                            |
 | `remind`    | Show reminders for tasks due within 3 days            |
@@ -186,6 +198,13 @@ python cli.py backup --file study-backup.db
 python cli.py --db demo.db list
 ```
 
+Sort by deadline and write a report:
+```bash
+python cli.py list --sort deadline
+python cli.py export
+python cli.py export --file report.txt
+```
+
 `--number` is the position of a task in `list`; `--id` is the task's id in the database.
 
 ## Task Priority System
@@ -223,6 +242,19 @@ Each task also gets one decision, used by `check`, by `add` and by the web inter
 | Otherwise | On schedule |
 
 When a new task needs to be started now or is already overdue, `add` prints an alert and the next step.
+
+**Sorting Strategies:**
+`order_tasks(tasks, better)` receives the sorting rule as a function (the Strategy pattern). The default is `is_better`; another rule can be passed without changing `order_tasks`.
+
+| **`--sort`** | **Strategy** | **Rule** |
+| ------------ | ------------ | -------- |
+| `score` (default) | `is_better` | Higher priority score first, then the nearer deadline |
+| `deadline` | `deadline_first` | Nearer deadline first, then the higher priority score |
+
+Overdue tasks and done tasks always come after the open tasks.
+
+**Report (duck typing):**
+`write_report(stream, tasks)` only calls `stream.write(text)`. `export` passes `sys.stdout` (the screen) or an open text file, and the test in `tasks.py` passes a `StringIO`. The function works with all three without checking which one it got.
 
 ## Data Storage
 Tasks and courses are stored in a local SQLite database (`study.db`). StudyCompass is a personal, offline tool, so a database file is enough and no server is needed.
@@ -268,8 +300,24 @@ python app.py
 | `/tasks/<id>` | The decision for one task |
 | `/courses` | Every course with its number of tasks (JSON) |
 | `/courses/<code>` | One course and its tasks with their decisions (JSON) |
+| `/urgent` | The 3 open tasks with the nearest deadlines and their decisions (JSON) |
 
 The app runs only on your own computer.
+
+## Desktop Window
+```bash
+python gui.py
+```
+The window lists every task. Clicking a task calls its event handler, which asks `task_decision()` for the decision and shows it under the list. **Refresh** reads the database again, so tasks added from the command line appear too. tkinter comes with Python (on macOS with Homebrew Python, install it with `brew install python-tk`).
+
+**One rule, three entry points:**
+| **Interface** | **User action** | **Python entry point** |
+| ------------- | --------------- | ---------------------- |
+| CLI | `python cli.py check --id 1` | argparse receives 1 |
+| Web browser | Open `/tasks/1` | The Flask route receives 1 |
+| Desktop window | Click task 1 in the list | The event handler receives its id |
+
+All three call the same `task_decision()` with the same SQLite database, so the rule is changed in one place only.
 
 ## Web Monitoring
 The Web Monitoring module (`web.py`) follows four steps: **Acquire → Structure → Compare → Act**.
@@ -324,7 +372,7 @@ A failed scan never replaces the saved state with "no announcements". An empty `
 | Same ID, different title | Renamed → the task title is updated (no alert, no duplicate task) |
 | Same ID, same deadline | No event (no repeated alert) |
 
-**4. Act.** Each event becomes a message with the title, course, deadline in Istanbul time and the link. If `STUDY_NTFY_URL` is set, the message is published to that ntfy topic; otherwise it is only shown in the terminal. A message is sent only once, and a failed notification is retried on the next scan. Every scan is written to `monitor_log.json`.
+**4. Act.** Each event becomes a message with the title, course, deadline in Istanbul time and the link. If `STUDY_NTFY_URL` is set, the message is published to that ntfy topic; otherwise it is only shown in the terminal. The channel is chosen in `notify.py`: both `NtfyNotice` and `TerminalNotice` inherit from the abstract `Notice` class and implement `send(title, body)`, which always returns a result text. `Notice()` itself cannot be created, and a new channel (for example e-mail) only needs a new subclass. A message is sent only once, and a failed notification is retried on the next scan. Every scan is written to `monitor_log.json`.
 
 ### Running Web Monitoring
 ```bash

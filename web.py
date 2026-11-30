@@ -19,6 +19,7 @@ import requests                     # pip install requests
 from bs4 import BeautifulSoup       # pip install beautifulsoup4
 
 from materials import COURSES, find_course
+from notify import pick_notice
 from priority import days_left, to_istanbul
 from storage import save_tasks
 from tasks import check_task, check_title, new_task
@@ -376,22 +377,9 @@ def build_message(kind, record, old_deadline):
 
 
 def send(title, body):
-    """Publishes to an ntfy topic if STUDY_NTFY_URL is set. Returns the result as text."""
-    topic_url = os.environ.get("STUDY_NTFY_URL", "")       # secrets stay out of the code
-    if topic_url == "":
-        return "shown here only (STUDY_NTFY_URL is not set)"
-    headers = {"Title": title}
-    token = os.environ.get("STUDY_NTFY_TOKEN", "")
-    if token != "":
-        headers["Authorization"] = f"Bearer {token}"
-    try:
-        r = requests.post(topic_url, data=body.encode("utf-8"), headers=headers, timeout=10)
-        r.raise_for_status()
-    except requests.HTTPError:
-        return f"FAILED: the service answered {r.status_code}"     # e.g. 401/403: check the token
-    except requests.RequestException:
-        return "FAILED: could not reach the notification service"  # visible, never labelled as sent
-    return "sent"                                           # accepted, not proof it was read
+    """Sends one message through the channel pick_notice() chooses (see notify.py).
+    Returns the result as text: "sent", "FAILED: ..." or "shown here only ..."."""
+    return pick_notice().send(title, body)
 
 
 # ---- one scan: acquire -> structure -> compare -> act ----

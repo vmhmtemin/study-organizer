@@ -5,6 +5,8 @@
 #   python cli.py check --id 1
 #   python cli.py course --course python
 #   python cli.py list --course python --pending
+#   python cli.py list --sort deadline
+#   python cli.py export --file report.txt
 #   python cli.py search --title lab
 #   python cli.py urgent
 #   python cli.py courses
@@ -17,24 +19,25 @@
 import argparse
 import os
 import sqlite3
+import sys
 
 import storage
 
 from main import account_menu, run_menu
 from materials import COURSES, import_files, make_folders, show_file, show_materials
-from priority import get_today, needs_reminder, order_tasks       # import the necessary modules and functions from other files in the project
+from priority import SORTS, get_today, needs_reminder, order_tasks       # import the necessary modules and functions from other files in the project
 from storage import (SqlTasks, backup_database, connect, course_tasks,
                      courses_without_tasks, filter_tasks, load_reminded, load_tasks,
                      save_reminded, save_tasks, search_tasks, soonest_tasks, task_key)
 from web import run_monitor, run_watch, send
 from tasks import (check_choice, check_file, check_number, check_task, check_title,
                    describe, due_text, make_reminder, new_task, show_details,
-                   show_tasks, task_decision)
+                   show_tasks, task_decision, write_report)
 from priority import days_left, get_score
 
 COMMANDS = ["add", "list", "details", "done", "delete", "open", "check", "course",
-            "courses", "search", "urgent", "backup", "import", "materials", "remind",
-            "monitor", "watch", "menu"]
+            "courses", "search", "urgent", "backup", "export", "import", "materials",
+            "remind", "monitor", "watch", "menu"]
 URGENT_LIMIT = 3          # how many tasks "urgent" shows  # store all available commands in a list
 
 
@@ -126,12 +129,14 @@ def course_command(code):
         print(f"  id {task['id']}: {task['title']}, deadline {task['deadline']}")
 
 
-def show_found(tasks, heading):
+def show_found(tasks, heading, better=None):
     """Short lines for a filtered list. The id works with check; numbers belong to 'list'."""
     print(heading)
     if len(tasks) == 0:
         print("  No matching tasks.")
-    for task in order_tasks(tasks):
+    if better is None:
+        better = SORTS["score"]
+    for task in order_tasks(tasks, better):
         print(f"  id {task['id']}: {task['title']} ({task['course']}), "
               f"deadline {task['deadline']}, {describe(task)}")
 
@@ -139,8 +144,13 @@ def show_found(tasks, heading):
 def list_command(args, tasks):
     """list, or list --course python --pending (the filter runs in SQL)."""
     code = (args.course or "").strip().lower()
-    if code == "" and not args.pending:
-        show_tasks(order_tasks(tasks))
+    sort = (args.sort or "score").strip().lower()
+    problem = check_choice(sort, SORTS, "sort")
+    if problem != "":
+        print("Error:", problem)
+        return
+    if code == "" and not args.pending and sort == "score":
+        show_tasks(order_tasks(tasks))           # the numbered list: done/details use these numbers
         return
     if code != "":
         problem = check_choice(code, COURSES, "course")
@@ -152,7 +162,8 @@ def list_command(args, tasks):
         heading += f" of {COURSES[code]}"
     if args.pending:
         heading += " that are not done"
-    show_found(filter_tasks(code, args.pending), heading + ":")
+    heading += f", sorted by {sort}"
+    show_found(filter_tasks(code, args.pending), heading + ":", SORTS[sort])
 
 
 def search_command(args):
@@ -199,6 +210,21 @@ def backup_command(filename):
     print(f"Backup saved to {filename}: {count} task(s) copied.")
 
 
+def export_command(filename, tasks):
+    """export: the report on the screen; export --file report.txt: the same report in a file.
+    write_report() gets sys.stdout or an open file; both have write(text) (duck typing)."""
+    ordered = order_tasks(tasks)
+    if filename == "":
+        write_report(sys.stdout, ordered)
+        return
+    if not filename.endswith(".txt") or "/" in filename or "\\" in filename:
+        print("Error: give a file name that ends with .txt, without folders.")
+        return
+    with open(filename, "w", encoding="utf-8") as file:
+        write_report(file, ordered)
+    print(f"Report saved to {filename}: {len(ordered)} task(s).")
+
+
 def remind_command(tasks):
     reminded = load_reminded()            # keys of the tasks we already reminded about
     new_count = 0
@@ -229,7 +255,8 @@ def main():
     parser.add_argument("--title", nargs="+", help="task title, several words are fine (add, search)")
     parser.add_argument("--course", help="python, dsa or diffeq (add, course, list)")
     parser.add_argument("--pending", action="store_true", help="only tasks that are not done (list)")
-    parser.add_argument("--file", default="", help="file name (add: a file in materials/<course>/; backup: the copy)")
+    parser.add_argument("--sort", default="score", help="score or deadline (list)")
+    parser.add_argument("--file", default="", help="file name (add: a file in materials/<course>/; backup: the copy; export: the report)")
     parser.add_argument("--deadline", help="YYYY-MM-DD, example 2026-12-18 (add)")
     parser.add_argument("--difficulty", help="easy, medium or hard (add)")
     parser.add_argument("--source", default="api",
@@ -264,6 +291,8 @@ def main():
         courses_command()
     elif args.command == "backup":
         backup_command(args.file.strip() or "study-backup.db")
+    elif args.command == "export":
+        export_command(args.file.strip(), tasks)
     elif args.command == "import":
         import_files()
     elif args.command == "materials":
