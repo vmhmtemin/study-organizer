@@ -20,6 +20,11 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Display detailed information about individual tasks.
 * Mark completed tasks as done.
 * Delete tasks when they are no longer needed.
+* Filter tasks by course and show only unfinished tasks.
+* Search tasks by title.
+* Show the open tasks with the nearest deadlines.
+* Get a clear decision for each task (start now, on schedule, overdue, done).
+* Store all tasks in an SQLite database and back it up to a separate file.
 
 ### 2. Priority Calculation
 * Automatically calculate task priority scores.
@@ -56,18 +61,24 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Send a push notification once per change (ntfy) and retry failed notifications on the next scan.
 * Run scans on a schedule (`watch`) and keep a log of every scan.
 
+### 7. Web Interface
+* A small Flask app (`app.py`) shows the same task decisions and course lists in the browser.
+* The browser and the command line use the same business rule and the same database.
+
 ## Technologies Used
-* Python 3
+* Python 3.12 or newer
 * Object-Oriented Programming concepts
 * Argparse
 * File Handling
+* SQLite (`sqlite3`)
 * JSON Processing
-* Date and Time Operations
+* Date and Time Operations (`datetime`, `zoneinfo`)
 * URL Parsing (`urllib.parse`)
 * HTTP requests (`requests`)
 * HTML parsing (Beautiful Soup)
 * Scheduling (APScheduler)
 * Push notifications (ntfy)
+* Web framework (Flask)
 
 ## Project Structure
 
@@ -76,11 +87,12 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 | `main.py`         | Main menu, sign-up, and login operations                                                            |
 | `cli.py`          | Command-line interface and command management                                                       |
 | `accounts.py`     | User authentication and password handling                                                           |
-| `tasks.py`        | Task creation, validation, and display                                                              |
-| `priority.py`     | Priority score calculation and task sorting                                                         |
+| `tasks.py`        | Task creation, validation, display and the task decision rule                                       |
+| `priority.py`     | Priority score calculation, reminders and task sorting                                              |
 | `materials.py`    | Study material importing and organization                                                           |
-| `storage.py`      | Task data storage and retrieval                                                                     |
+| `storage.py`      | SQLite database: tables, saving, loading, filtering, search and backup                              |
 | `web.py`          | Web monitoring: HTTP/JSON/HTML reading, validation, change detection, tasks, notifications and scheduling |
+| `app.py`          | Flask web interface for task decisions and courses                                                  |
 | `requirements.txt` | Libraries to install                                                                               |
 | `contributions/`  | Individual group member contributions                                                               |
 
@@ -88,14 +100,16 @@ The following folders and files are used by the application:
 
 * `inbox/` – Files waiting to be imported.
 * `materials/` – Imported study materials organized by course.
-* `tasks.txt` – Stored task information.
-* `users.txt` – User account information.
+* `study.db` – SQLite database with the `courses` and `tasks` tables.
+* `users.txt` – User accounts (username and password hash).
+* `reminded.txt` – Tasks that were already reminded, so the same reminder is not repeated.
 * `monitor_state.json` – Announcements seen in the last successful scan.
 * `monitor_log.json` – Result of every scan (time, pages, valid/rejected records, notifications).
 
 ## How to Use
 
 ### Installation
+Python 3.12 or newer is required.
 ```bash
 pip install -r requirements.txt
 ```
@@ -112,11 +126,17 @@ You can also use individual commands through `cli.py`.
 | **Command** | **Description**                                       |
 | ----------- | ----------------------------------------------------- |
 | `add`       | Add a new task                                        |
-| `list`      | Display tasks sorted by priority                      |
+| `list`      | Display tasks sorted by priority (`--course`, `--pending` to filter) |
 | `details`   | View task details                                     |
 | `done`      | Mark a task as completed                              |
 | `delete`    | Delete a task                                         |
 | `open`      | Access associated file information                    |
+| `check`     | Show the decision for one task (`--id`)               |
+| `course`    | Show one course and all of its tasks                  |
+| `courses`   | Show every course with its number of tasks            |
+| `search`    | Find tasks whose title contains the given words       |
+| `urgent`    | Show the 3 open tasks with the nearest deadlines      |
+| `backup`    | Copy the whole database into another `.db` file       |
 | `import`    | Import study materials                                |
 | `materials` | Display imported materials                            |
 | `remind`    | Show reminders for tasks due within 3 days            |
@@ -150,6 +170,24 @@ Delete a task:
 python cli.py delete --number 1
 ```
 
+Filter, search and check tasks:
+```bash
+python cli.py list --course python --pending
+python cli.py search --title lab
+python cli.py urgent
+python cli.py check --id 1
+python cli.py course --course python
+python cli.py courses
+```
+
+Back up the database or use another database file:
+```bash
+python cli.py backup --file study-backup.db
+python cli.py --db demo.db list
+```
+
+`--number` is the position of a task in `list`; `--id` is the task's id in the database.
+
 ## Task Priority System
 StudyCompass calculates task priorities using difficulty and deadline urgency.
 
@@ -173,6 +211,32 @@ StudyCompass calculates task priorities using difficulty and deadline urgency.
 `Priority Score = Difficulty Points + (Urgency × 2)`
 Tasks with higher scores appear first. Overdue tasks are identified separately.
 
+**Task Decision:**
+Each task also gets one decision, used by `check`, by `add` and by the web interface:
+
+| **Situation** | **Decision** |
+| ------------- | ------------ |
+| No task with this id | Check task number |
+| Task is done | Done: nothing to do |
+| Deadline has passed | Overdue: ask for an extension |
+| Deadline is within 3 days | Start now |
+| Otherwise | On schedule |
+
+When a new task needs to be started now or is already overdue, `add` prints an alert and the next step.
+
+## Data Storage
+Tasks and courses are stored in a local SQLite database (`study.db`). StudyCompass is a personal, offline tool, so a database file is enough and no server is needed.
+
+| **Table** | **Fields** |
+| --------- | ---------- |
+| `courses` | `id`, `code`, `name` |
+| `tasks`   | `id`, `title`, `course_id` → `courses.id`, `deadline`, `difficulty`, `done`, `file` |
+
+* Tables use `STRICT` types and `CHECK` rules (difficulty must be easy/medium/hard, done must be 0/1).
+* Foreign keys are switched on, so every task must belong to an existing course.
+* Saving runs as one transaction: if a step fails, `ROLLBACK` keeps the old data.
+* All values are passed with `?` placeholders.
+
 ## Study Material Management
 Study materials can be imported by placing files inside the `inbox/` folder.
 Run:
@@ -191,6 +255,21 @@ To display imported materials:
 ```bash
 python cli.py materials
 ```
+
+## Web Interface
+`app.py` serves the same data in the browser with Flask:
+```bash
+python app.py
+```
+
+| **Address** | **Result** |
+| ----------- | ---------- |
+| `http://127.0.0.1:5000/` | Start page |
+| `/tasks/<id>` | The decision for one task |
+| `/courses` | Every course with its number of tasks (JSON) |
+| `/courses/<code>` | One course and its tasks with their decisions (JSON) |
+
+The app runs only on your own computer.
 
 ## Web Monitoring
 The Web Monitoring module (`web.py`) follows four steps: **Acquire → Structure → Compare → Act**.
