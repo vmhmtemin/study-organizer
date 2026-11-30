@@ -28,6 +28,8 @@ def home():
 
 @app.get("/tasks/<int:key>")
 def task_status(key):
+    if key > 1000000:                       # same limit as: python cli.py check --id
+        return "Check task number", 404
     try:
         conn = connect()
         message = task_decision(SqlTasks(conn), key)
