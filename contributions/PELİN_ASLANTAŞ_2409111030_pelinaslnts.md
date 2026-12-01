@@ -82,20 +82,31 @@ Contributed to preparing the project's README documentation, including project i
 ---
 ## Project 3 – Database Application
 
-- **tasks.py – Business Rules:** Worked on the `task_decision()` function, which evaluates task deadlines and determines whether a task should be started now, is on schedule, or is overdue. Helped implement the decision-making logic used by both the command-line interface and the web application.
+### Key Features
 
-- **storage.py – Database Repository:** Worked with the `SqlTasks` repository to retrieve task information by ID and connect database operations with the application. Helped ensure that the same database logic could be reused by different parts of the system.
+- **Business Rules:** Worked on `task_decision()` to determine task status (Start now, On schedule, Overdue).
+- **Database Repository:** Worked with `SqlTasks` in `storage.py` to retrieve tasks and manage database operations.
+- **CLI:** Updated task management commands, database selection (`--db`), and error handling.
+- **User Management:** Implemented registration, login, password validation, and task management menu in `main.py`.
+- **Flask Application:** Developed routes for the home page, task status, and course information in `app.py`.
+- **Integration:** Connected the CLI, Flask application, and SQLite database using shared business logic.
 
-- **cli.py – Command-Line Interface:** Implemented and updated command-line functionality for task management. Worked on commands such as adding, listing, searching, checking, and managing tasks. Also worked on database selection using the `--db` option and improved error handling for invalid database operations.
+### Concepts Used
 
-- **main.py – User Interface and Account Management:** Worked on the main application menu, including user registration, login, password validation, and task management. Implemented menu operations for adding new tasks, displaying task details, marking tasks as completed, deleting tasks, and accessing study materials.
+- **Python:** Functions, modules, loops, and exception handling.
+- **SQLite:** Database connections, SQL queries, and repository pattern.
+- **Flask:** Routes, URL parameters, and JSON responses.
+- **Authentication:** Registration, login, and password hashing.
+- **Error Handling:** SQLite errors and invalid input handling.
 
-- **app.py – Flask Web Application:** Developed the web application using Flask. Implemented routes for the home page (`/`), individual task status (`/tasks/<int:key>`), and course information (`/courses/<code>`). Connected the web routes to the shared `task_decision()` function and SQLite repository.
+### Testing and Fixes
 
-- **Error Handling and Reliability:** Worked on handling SQLite database errors, invalid task IDs, missing records, and unexpected interruptions. Improved application reliability by preventing certain errors from causing unexpected crashes.
+- Tested task status and deadline conditions.
+- Improved handling of invalid task IDs and database errors.
+- Checked Flask routes and database integration.
+- Updated contribution documentation and pushed changes to GitHub.
 
-- **Integration:** Helped connect the task management logic, SQLite database, command-line interface, and Flask application so that the same business rules could be used across different interfaces.
+### Class Topics
 
-- **Presentation:** Prepared the Project 3 presentation slides together with Cevahir Esma Morina, covering the implemented features, database structure, business rules, and application functionality.
-
-**Class Topics:** Week 9 (SQLite, database errors, transactions), Week 10 (Repository Pattern, business rules, Flask routes, CLI and web integration).
+- **Week 9:** SQLite, keys, JOIN, and transactions.
+- **Week 10:** Repository Pattern, business rules, and Flask routes.
