@@ -35,11 +35,11 @@ Added explanatory comments to the existing `tasks.py` module to make task creati
 
 ## How I tested my part
 
-I reviewed the example validation calls included at the end of `tasks.py`, such as `check_date()`, `check_number()`, and `check_task()`.
+I reviewed the example validation calls included at the end of `tasks.py`, such as `check_date()`, `check_number()` and `check_task()`.
 
 These examples show how the program can respond to different inputs. My work focused on explaining the existing code and documenting its behavior.
 
-## Project 3 – Database Application
+## Project3 – Database Application
 
 Contributed to the Flask-based database application by
 implementing routes, maintaining consistent decision logic,
@@ -76,4 +76,4 @@ and handling invalid task IDs.
 
 - Week 10, slides 20–21.
 - Flask routes.
-- One rule for CLI and browser.
+- One rule for CLI and browser. 
