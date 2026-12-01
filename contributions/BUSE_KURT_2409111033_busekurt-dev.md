@@ -88,4 +88,4 @@ Moved the task data from a file to an SQLite database, so courses and tasks are 
 * Tested the whole application with normal and malicious input (SQL text in titles, invalid dates, negative numbers, wrong file names, broken databases).
 * Fixed a crash in `export` when the file name belongs to a folder or a non-text file.
 * Fixed the web monitor so that the same deadline written in two formats (`Z` and `+00:00`) is not reported as a change.
-* Cleaned the repository: removed an extra file and updated `.gitignore` to ignore every database file.
+* Cleaned the repository: removed an extra file and updated `.gitignore` to ignore every database file. 
