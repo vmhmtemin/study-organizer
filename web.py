@@ -305,6 +305,14 @@ def save_json(filename, data):
         file.write(json.dumps(data, indent=2))  # Python values become JSON text
 
 
+def same_time(old, new):
+    """"...Z" and "...+00:00" are the same moment: compare the times, not the text."""
+    try:
+        return datetime.fromisoformat(old) == datetime.fromisoformat(new)
+    except ValueError:
+        return old == new
+
+
 def find_events(records, saved):
     """Compares each record with what we saw before.
     Returns (kind, record, old value): ("new", r, ""), ("renamed", r, old title), ("changed", r, old deadline)."""
@@ -316,7 +324,7 @@ def find_events(records, saved):
         else:
             if saved[record_id]["title"] != record["title"]:      # same ID = same announcement
                 events.append(("renamed", record, saved[record_id]["title"]))
-            if saved[record_id]["deadline"] != record["deadline"]:
+            if not same_time(saved[record_id]["deadline"], record["deadline"]):
                 events.append(("changed", record, saved[record_id]["deadline"]))
         # same title and deadline again: no event, no news for the student
     return events
