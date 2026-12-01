@@ -122,7 +122,7 @@ The following folders and files are used by the application:
 ### Installation
 Python 3.12 or newer is required.
 ```bash
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
 ```
 
 ### Starting the Application
@@ -148,7 +148,7 @@ You can also use individual commands through `cli.py`.
 | `search`    | Find tasks whose title contains the given words       |
 | `urgent`    | Show the 3 open tasks with the nearest deadlines      |
 | `backup`    | Copy the whole database into another `.db` file       |
-| `export`    | Write a task report to the screen, or to a `.txt` file with `--file` |
+| `export`    | Write a task report to the screen, or to a `.txt` file with `--file` (an existing file is only replaced if it is an earlier report) |
 | `import`    | Import study materials                                |
 | `materials` | Display imported materials                            |
 | `remind`    | Show reminders for tasks due within 3 days            |

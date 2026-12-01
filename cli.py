@@ -210,6 +210,15 @@ def backup_command(filename):
     print(f"Backup saved to {filename}: {count} task(s) copied.")
 
 
+PROJECT_FILES = ["users.txt", "reminded.txt", "requirements.txt"]   # export never writes these
+
+
+def is_old_report(filename):
+    """True when the file was written by export before (its first line is the report title)."""
+    with open(filename, "r", encoding="utf-8") as file:
+        return file.readline().strip() == "STUDYCOMPASS REPORT"
+
+
 def export_command(filename, tasks):
     """export: the report on the screen; export --file report.txt: the same report in a file.
     write_report() gets sys.stdout or an open file; both have write(text) (duck typing)."""
@@ -219,6 +228,13 @@ def export_command(filename, tasks):
         return
     if not filename.endswith(".txt") or "/" in filename or "\\" in filename:
         print("Error: give a file name that ends with .txt, without folders.")
+        return
+    if filename in PROJECT_FILES:
+        print(f"Error: {filename} is used by StudyCompass. Choose another name.")
+        return
+    if os.path.exists(filename) and not is_old_report(filename):
+        # users.txt, requirements.txt, reminded.txt ... must never be overwritten
+        print(f"Error: {filename} already exists and is not a StudyCompass report. Choose another name.")
         return
     with open(filename, "w", encoding="utf-8") as file:
         write_report(file, ordered)
