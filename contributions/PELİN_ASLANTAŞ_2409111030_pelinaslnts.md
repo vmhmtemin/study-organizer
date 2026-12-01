@@ -78,3 +78,22 @@ Developed the validation functions that make sure user input is correct, and the
 
 ## README
 Contributed to preparing the project's README documentation, including project information, installation, and usage instructions.
+
+---
+
+# Project 3 – Database Application
+
+### Business Rules and Error Handling
+
+- Implemented the `task_decision()` function in `tasks.py` to determine whether a task should start now, is scheduled, or is overdue.
+- Worked on the `SqlTasks` repository in `storage.py`, including retrieving tasks by ID.
+- Improved application robustness by handling database errors and unexpected interruptions.
+- Ensured that `cli.py`, `main.py`, and `app.py` handle broken database files and Ctrl+C interruptions without crashing.
+
+### Presentation Preparation
+
+- Prepared the Project 3 presentation slides collaboratively with Cevahir Esma Morina.
+
+### Class Topics
+- Week 10: Repository pattern and business rules.
+- Week 9: SQLite3 errors.
