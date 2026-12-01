@@ -215,8 +215,11 @@ PROJECT_FILES = ["users.txt", "reminded.txt", "requirements.txt"]   # export nev
 
 def is_old_report(filename):
     """True when the file was written by export before (its first line is the report title)."""
-    with open(filename, "r", encoding="utf-8") as file:
-        return file.readline().strip() == "STUDYCOMPASS REPORT"
+    try:
+        with open(filename, "r", encoding="utf-8") as file:
+            return file.readline().strip() == "STUDYCOMPASS REPORT"
+    except (OSError, UnicodeDecodeError):
+        return False          # a folder, a locked file or not a text file: never overwrite it
 
 
 def export_command(filename, tasks):
@@ -226,7 +229,7 @@ def export_command(filename, tasks):
     if filename == "":
         write_report(sys.stdout, ordered)
         return
-    if not filename.endswith(".txt") or "/" in filename or "\\" in filename:
+    if not filename.endswith(".txt") or filename == ".txt" or "/" in filename or "\\" in filename:
         print("Error: give a file name that ends with .txt, without folders.")
         return
     if filename in PROJECT_FILES:
