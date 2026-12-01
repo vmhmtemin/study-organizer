@@ -9,18 +9,11 @@ GitHub username: vmhmtemin
 - `materials.py`: bug fixes and comments
 - `cli.py`: bug fixes, login for `python cli.py menu`
 - `README.md`, `.gitignore`
-- `notify.py` (new file): notification channels with an abstract class
-- `gui.py` (new file): desktop window
-- `priority.py`: sorting strategies; `tasks.py`: report writer; `cli.py`: `--sort` and `export`; `app.py`: `/urgent`
 
 ## My functions
 - `accounts.py`: `simple_hash`, `hash_password`, `check_password`
 - `main.py`: hashing inside `register()` and `login()`
 - `materials.py`: `open_file` (restored), the checks inside `import_files`
-- `notify.py`: `Notice`, `TerminalNotice`, `NtfyNotice`, `pick_notice`
-- `priority.py`: `deadline_first`, `SORTS`, the `better` parameter of `order_tasks`
-- `tasks.py`: `write_report`; `cli.py`: `export_command`, `--sort` in `list_command`
-- `app.py`: `urgent` (`/urgent` route); `gui.py`: `TaskWindow` (`refresh`, `on_select`)
 
 ## What I did
 - Created the GitHub repository and invited the group members.
@@ -32,36 +25,6 @@ GitHub username: vmhmtemin
 - **Bug fixes:** restored `open_file` (the menu could not start), fixed a duplicate `--number` argument (every CLI command crashed), and fixed a typo in `import_files` (importing any file crashed).
 - `python cli.py menu` now asks for a login, like `main.py`.
 - Added comments to `materials.py` and updated the README (login, passwords, files, things not from the slides).
-
-## Project 3 – Database Application
-
-### Week 10 Extras
-Added the Week 10 class topics on top of the database application, so the same business rule can be reached from three interfaces.
-
-**Key Features**
-* **Notification Channels (abstraction):** `send()` in `web.py` used an `if` to choose between the terminal and ntfy. I moved this into `notify.py`: `Notice(ABC)` declares `send(title, body)` with `@abstractmethod` and gives a shared `clean()` helper. `TerminalNotice` and `NtfyNotice` each implement `send()` and always return a result text, so a new channel only needs a new subclass.
-* **Sorting Rules (strategy):** `order_tasks(tasks, better)` receives the sorting rule as a function, like `total(subtotal, shipping)` on the slide. `is_better` (score first) is the default and `deadline_first` is the second rule; `python cli.py list --sort deadline` picks it from the `SORTS` dictionary.
-* **Report (duck typing):** `write_report(stream, tasks)` only calls `stream.write()`. `python cli.py export` passes `sys.stdout`, `export --file report.txt` passes an open file, and the test in `tasks.py` passes a `StringIO`.
-* **Desktop Window:** `gui.py` is the third entry point. Clicking a task calls the `on_select` event handler, which calls the same `task_decision()` as `python cli.py check` and the `/tasks/<id>` route.
-* **Web Browser:** added the `/urgent` route, the browser version of `python cli.py urgent`.
-
-**Concepts Used**
-* **Abstract classes:** `ABC`, `@abstractmethod`, inheritance and overriding `send()`
-* **Functions as arguments:** `better=is_better`, the `SORTS` dictionary of functions
-* **Duck typing:** any object with `write()`; `sys.stdout`, an open file and `StringIO`
-* **Event handlers:** `tkinter` `Listbox.bind("<<ListboxSelect>>", ...)`
-* **Flask routes:** `@app.get("/urgent")`, the same database and business rule as the CLI
-* **Class Topics:** Week 10 (abstraction, strategy, duck typing, CLI / GUI / web browser entry points)
-
-### Safe Export
-* `export` never writes over `users.txt`, `reminded.txt` or `requirements.txt`, because that would delete every account or break the reminders.
-* An existing `.txt` file is only replaced if it is an earlier report (its first line is `STUDYCOMPASS REPORT`); any other file is refused, so no data is overwritten.
-* Added `report.txt` to `.gitignore`, so a report does not end up in the repository.
-
-### README and Presentation
-* Updated the README to match the SQLite code: `study.db` instead of `tasks.txt`, the `courses` and `tasks` tables, the task decision table, every CLI command (`check`, `course`, `courses`, `search`, `urgent`, `backup`, `export`, `--sort`, `--db`), the web addresses, the desktop window and the Python 3.12 requirement.
-* Changed the install line to `python -m pip install -r requirements.txt`, because `pip` alone is not found on some Windows computers.
-* Prepared the slides for the Week 10 extras (abstraction, strategy and duck typing, desktop window), with code from the project and real terminal, browser and window output.
 
 ## Class topics I used
 - **Strings and loops:** `for character in text` to go through every character of the password
@@ -91,6 +54,51 @@ Added the Week 10 class topics on top of the database application, so the same b
 - Empty line in `users.txt` → login still works, no crash.
 - `python cli.py menu` → asks for a login.
 - Put a `.pdf`, an `.exe` and a file with `;` in its name into `inbox/` and ran `python cli.py import` → only the `.pdf` is imported, the other two are skipped.
+
+## Project 3 – Database Application
+
+### My files
+- `notify.py` (new file): notification channels with an abstract class
+- `gui.py` (new file): desktop window
+- `priority.py`: sorting strategies; `tasks.py`: report writer; `cli.py`: `--sort` and `export`; `app.py`: `/urgent`
+- `cli.py`: `is_old_report`, `PROJECT_FILES` (safe export)
+- `README.md`, `.gitignore`
+
+### My functions
+- `notify.py`: `Notice`, `TerminalNotice`, `NtfyNotice`, `pick_notice`
+- `priority.py`: `deadline_first`, `SORTS`, the `better` parameter of `order_tasks`
+- `tasks.py`: `write_report`; `cli.py`: `export_command`, `--sort` in `list_command`
+- `app.py`: `urgent` (`/urgent` route); `gui.py`: `TaskWindow` (`refresh`, `on_select`)
+
+### Week 10 Extras
+Added the Week 10 class topics on top of the database application, so the same business rule can be reached from three interfaces.
+
+**Key Features**
+* **Notification Channels (abstraction):** `send()` in `web.py` used an `if` to choose between the terminal and ntfy. I moved this into `notify.py`: `Notice(ABC)` declares `send(title, body)` with `@abstractmethod` and gives a shared `clean()` helper. `TerminalNotice` and `NtfyNotice` each implement `send()` and always return a result text, so a new channel only needs a new subclass.
+* **Sorting Rules (strategy):** `order_tasks(tasks, better)` receives the sorting rule as a function, like `total(subtotal, shipping)` on the slide. `is_better` (score first) is the default and `deadline_first` is the second rule; `python cli.py list --sort deadline` picks it from the `SORTS` dictionary.
+* **Report (duck typing):** `write_report(stream, tasks)` only calls `stream.write()`. `python cli.py export` passes `sys.stdout`, `export --file report.txt` passes an open file, and the test in `tasks.py` passes a `StringIO`.
+* **Desktop Window:** `gui.py` is the third entry point. Clicking a task calls the `on_select` event handler, which calls the same `task_decision()` as `python cli.py check` and the `/tasks/<id>` route.
+* **Web Browser:** added the `/urgent` route, the browser version of `python cli.py urgent`.
+
+**Concepts Used**
+* **Abstract classes:** `ABC`, `@abstractmethod`, inheritance and overriding `send()`
+* **Functions as arguments:** `better=is_better`, the `SORTS` dictionary of functions
+* **Duck typing:** any object with `write()`; `sys.stdout`, an open file and `StringIO`
+* **Event handlers:** `tkinter` `Listbox.bind("<<ListboxSelect>>", ...)`
+* **Flask routes:** `@app.get("/urgent")`, the same database and business rule as the CLI
+* **Class Topics:** Week 10 (abstraction, strategy, duck typing, CLI / GUI / web browser entry points)
+
+### Safe Export
+* `export` never writes over `users.txt`, `reminded.txt` or `requirements.txt`, because that would delete every account or break the reminders.
+* An existing `.txt` file is only replaced if it is an earlier report (its first line is `STUDYCOMPASS REPORT`); any other file is refused, so no data is overwritten.
+* Added `report.txt` to `.gitignore`, so a report does not end up in the repository.
+
+### README and Presentation
+* Updated the README to match the SQLite code: `study.db` instead of `tasks.txt`, the `courses` and `tasks` tables, the task decision table, every CLI command (`check`, `course`, `courses`, `search`, `urgent`, `backup`, `export`, `--sort`, `--db`), the web addresses, the desktop window and the Python 3.12 requirement.
+* Changed the install line to `python -m pip install -r requirements.txt`, because `pip` alone is not found on some Windows computers.
+* Prepared the slides for the Week 10 extras (abstraction, strategy and duck typing, desktop window), with code from the project and real terminal, browser and window output.
+
+### How I tested it
 - `python notify.py`: one loop sends through two channels; `Notice()` raises `TypeError`.
 - `python priority.py`: the same two tasks come out in a different order with `deadline_first`.
 - `python cli.py list --sort deadline` and `--sort xyz` (error message); `export` and `export --file report.txt`; `export --file a/b.txt` is refused; `export --file users.txt`, `reminded.txt` or `requirements.txt` is refused; an existing `notes.txt` is refused, an earlier `report.txt` is replaced.
