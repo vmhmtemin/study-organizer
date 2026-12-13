@@ -77,3 +77,37 @@ and handling invalid task IDs.
 - Week 10, slides 20–21.
 - Flask routes.
 - One rule for CLI and browser. 
+
+## Project 4 - Data Cleaning
+
+### What I Did
+
+- Analyzed the structure of the raw KS4 dataset.
+- Identified inconsistent row lengths using the CSV module.
+- Repaired missing trailing fields.
+- Filtered school-level records using RECTYPE.
+- Removed 155 aggregate records.
+- Validated missing and duplicate URN values.
+- Converted school identifiers to integers.
+- Implemented optional column selection.
+- Created a reusable cleaning function using Pandas.
+- Exported the structurally cleaned dataset as a CSV file.
+- Prepared a detailed data cleaning report.
+
+### How I Tested
+
+- Executed the script in VS Code.
+- Verified that the output contains 5,709 rows and 429 columns.
+- Checked that all school URNs are unique and non-empty.
+- Tested optional column selection with 11 columns.
+- Read the exported CSV again to verify the saved output.
+
+### Files I Created
+
+- p4/clean_ks4_rows.py
+- p4/CLEANING_REPORT_esma.md
+
+### Result
+
+Successfully completed the KS4 structural cleaning stage
+and prepared the dataset for value cleaning and integration.
