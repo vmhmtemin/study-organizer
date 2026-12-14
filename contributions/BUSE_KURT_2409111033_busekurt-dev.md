@@ -89,3 +89,48 @@ Moved the task data from a file to an SQLite database, so courses and tasks are 
 * Fixed a crash in `export` when the file name belongs to a folder or a non-text file.
 * Fixed the web monitor so that the same deadline written in two formats (`Z` and `+00:00`) is not reported as a change.
 * Cleaned the repository: removed an extra file and updated `.gitignore` to ignore every database file. 
+
+## Project 4 – Data Cleaning and Pipeline
+
+### My files
+- `p4/clean_census.py` (new file): cleans `england_census.csv`
+- `p4/clean_pupdest.py` (new file): cleans `england_ks4-pupdest.csv`
+- `p4/parquet_write.py`, `p4/parquet_read.py` (new files, bonus): Parquet
+- `p4/CLEANING_REPORT_buse.md`: my problems, numbers and decisions
+- `p4/CLEANING_REPORT.md`: merged the five members' reports into one report
+
+### My functions
+- `clean_census.py`: `clean_census`
+- `clean_pupdest.py`: `clean_pupdest`
+
+### Census
+**Key Features**
+* **Total rows:** removed the 3 national (`NAT`) rows, so no total counts pupils twice.
+* **Header typo:** `PNUMUNCLF` does not match the metadata `PNUMUNCFL`; fixed while lower-casing the names.
+* **0 vs missing:** `NA` in 2,847 schools (2,421 of them independent schools, which are not asked for this data) became NaN, not 0.
+* **Percentages:** `"45.9%"` → 45.9 in 8 columns; counts → `Int64`.
+* **0/0:** 62 schools with 0 pupils show 0% girls and 0% boys; the percentages became NaN, the pupil count 0 stays.
+
+### Pupil Destinations
+**Key Features**
+* **Total rows:** kept `RECTYPE` 1 and 2; 151 LA and national rows removed (the undocumented `SN` code disappears with them).
+* **Privacy rule found in the data:** every school with a cohort of 5 or fewer is `SUPP` (91 of 91), proven with `assert`; `SUPP` → NaN, never guessed.
+* **`SP` = "between 0% and 0.5%":** set to 0.25, the midpoint (max error 0.25 points), because NaN would hide a known value and 0 would say "nobody".
+* **Undocumented `ICLOSE = 2`:** 13 schools; `is_closed` is unknown (NA), no meaning invented.
+* **Checks:** destinations ≤ cohort, disadvantaged + other = cohort, percentages recalculated from counts (±0.5), 0–100%.
+
+### Bonus: Parquet
+* `parquet_write.py` cleans `england_ks4.csv` with the same two functions as the pipeline (`clean_ks4_rows` → `clean_ks4_values`) and saves it once as Parquet: 11.5 MB → 3.3 MB.
+* `parquet_read.py` is a separate script that reads only 7 columns (`columns=`) and only schools with 100+ pupils (`filters=`): about 36–48× faster than reading the CSV (best of 3).
+
+**Concepts Used**
+* **pandas:** `read_csv(dtype=str, keep_default_na=False)`, `mask()`, `isin()`, `replace()`, `str.rstrip()`, `to_numeric()`, `astype("Int64")`, `.loc`
+* **Parquet:** `to_parquet()`, `read_parquet(columns=, filters=)` with `pyarrow`
+* **`assert`:** unique URNs, totals, ranges and the SUPP rule
+* **Class Topics:** Week 12 (dtype, 0 vs NaN, `.loc` flags, asserts, Parquet)
+
+### How I tested it
+- Ran both functions on the raw 2023/24 files: census (24,444, 23), pupdest (3,983, 81); every `assert` passes.
+- Tested on pandas 2.2 and 3.x, alone and inside `pipeline.py`.
+- `python p4/parquet_write.py` then `python p4/parquet_read.py`: 7 columns × 4,656 rows, timings best of 3.
+- Checked the merged `CLEANING_REPORT.md` numbers against every member's report.
