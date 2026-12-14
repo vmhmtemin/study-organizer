@@ -45,36 +45,7 @@ STEPS = [   # table name, cleaning function, raw file
 
 def raw_rows(path):
     """Data rows in the raw file (header not counted), to compare with the cleaned table."""
-    with open(path, encoding="utf-8-sig") as file:
-        return sum(1 for _ in file) - 1
-
-
-def run_ks4_values(ks4):
-    """Runs Efe's clean_ks4_values() on the text columns of Esma's table.
-
-    Efe's function works on text columns only (it was tested on the raw file), so urn
-    (int) and no_results (True/False) are kept aside and put back afterwards. It returns
-    (DataFrame, report). The KS4 measures used in the merge are then made numeric, so
-    SQL can calculate with them; the codes were already turned into NaN by Efe's step.
-    """
-    keep = ["urn", "no_results"]
-    values, values_report = clean_ks4_values(ks4.drop(columns=keep))
-    cleaned = values.copy()
-    for column in keep:
-        cleaned[column] = ks4[column]
-    cleaned = cleaned[list(ks4.columns)]          # same column order as Esma's table
-    assert len(cleaned) == len(ks4)
-    return cleaned, values_report
-
-
-def numeric_measures(ks4):
-    """Makes the KS4 measures used in the merge numeric, so SQL can calculate with them.
-    "53.1%" -> 53.1; codes that are left (SUPP, NE, ...) -> NaN."""
-    ks4 = ks4.copy()
-    for column in KS4_COLUMNS[1:]:
-        text = ks4[column].astype("string").str.strip().str.rstrip("%")
-        ks4[column] = pd.to_numeric(text, errors="coerce")
-    return ks4
+    return len(pd.read_csv(path, dtype=str, usecols=[0], keep_default_na=False))
 
 
 def clean_all(report):
@@ -97,15 +68,15 @@ def clean_all(report):
         note = "skipped: clean_ks4_values.py is not in p4/ yet, ks4 values stay as text"
     else:
         try:
-            tables["ks4"], values_report = run_ks4_values(tables["ks4"])
+            tables["ks4"] = clean_ks4_values(tables["ks4"])
+            values_report = tables["ks4"].attrs["report"]
             status = "ok"
-            note = (f"{sum(values_report['special_codes'].values()):,} codes -> NaN, "
-                    f"{values_report['percentage_values_converted']:,} percentages -> numbers")
+            note = (f"{sum(values_report['special_code_counts'].values()):,} codes -> NaN, "
+                    f"{values_report['percent_values_converted']:,} percentages -> numbers")
         except Exception as error:      # any error in this step: report it, keep the text values
             status = "failed"
             note = f"failed: {type(error).__name__} in clean_ks4_values(), ks4 values stay as text"
     report["ks4_values"] = status
-    tables["ks4"] = numeric_measures(tables["ks4"])
     report["steps"].append({"step": "clean ks4 values", "rows_in": len(tables["ks4"]),
                             "rows_out": len(tables["ks4"]), "columns": tables["ks4"].shape[1],
                             "seconds": round(time.perf_counter() - start, 2), "note": note})
