@@ -24,8 +24,15 @@
 
 ## Bonus: Parquet (Buse)
 
-| | CSV | Parquet |
+`england_ks4.csv` is the largest file (5,864 rows × 429 columns). `parquet_write.py` cleans it with the
+same two functions the pipeline uses (`clean_ks4_rows` → `clean_ks4_values`) and saves it once as Parquet.
+`parquet_read.py` is a separate script that reads only the columns and rows the dashboard needs.
+
+| | CSV (raw) | Parquet (clean) |
 |---|---|---|
 | File size | 11.5 MB | 3.3 MB (29%) |
-| Data read | 429 columns × 5,864 rows | 7 columns × 4,656 rows (filter: ≥100 pupils) |
-| Read time (best of 3) | 0.508 s | 0.012 s (42× faster) |
+| Data read | all 429 columns × 5,864 rows | 7 columns × 4,656 rows (filter: `totpups >= 100`) |
+| Read time (best of 3) | ~0.3 s | ~0.01 s (≈ 35–50× faster; varies by machine) |
+
+Why it is faster: Parquet stores each column separately, so `columns=` skips the other 422 columns on disk,
+and `filters=` drops rows while reading instead of after.
