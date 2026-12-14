@@ -1,55 +1,74 @@
+"""Cleaning function for the England School Information dataset."""
+
+from pathlib import Path
+
 import pandas as pd
 
-df = pd.read_csv(
-    "data/england_school_information.csv",
-    dtype=str,
-    keep_default_na=False
-)
 
-print("Starting dataset:", df.shape)
+def clean_school_info(raw_path: str | Path) -> pd.DataFrame:
+    """Load and clean School Information data, returning the cleaned DataFrame.
 
-print("\nSchool status distribution:")
-print(df["SCHSTATUS"].value_counts())
+    The function is safe to import and call from pipeline.py. It does not write
+    files; the standalone entry point below saves the result to data/processed/.
+    """
+    df = pd.read_csv(raw_path, dtype="string")
+    df.columns = df.columns.str.strip().str.lower()
 
-print("\nMissing OPENDATE:", (df["OPENDATE"] == "").sum())
-print("Missing CLOSEDATE:", (df["CLOSEDATE"] == "").sum())
+    # Keep identifier fields as strings (never numeric IDs).
+    df["urn"] = df["urn"].astype("string")
+    df["la"] = df["la"].astype("string")
+    df["estab"] = df["estab"].astype("string")
+    df["laestab"] = df["laestab"].astype("string")
 
-print("\nOriginal GENDER distribution:")
-print(df["GENDER"].value_counts())
-print("Missing GENDER:", (df["GENDER"] == "").sum())
+    # Parse dates while preserving missing values as NaT.
+    df["opendate"] = pd.to_datetime(
+        df["opendate"], format="%d-%m-%Y", errors="coerce"
+    )
+    df["closedate"] = pd.to_datetime(
+        df["closedate"], format="%d-%m-%Y", errors="coerce"
+    )
 
-df["GENDER"] = df["GENDER"].replace("", "Unknown")
+    # Blank values remain missing (NA); do not invent a GENDER or ADMPOL value.
+    # RELCHAR uses two source labels for the same meaning; standardize the label.
+    df["relchar"] = df["relchar"].replace({"None": "Does not apply"})
 
-print("\nCleaned GENDER distribution:")
-print(df["GENDER"].value_counts())
+    # AGEHIGH=99 is a source code meaning no upper age limit, not age 99.
+    # Preserve the source code and document its meaning rather than treating it
+    # as a literal age or converting it to a different numeric value.
 
-df["OPENDATE"] = pd.to_datetime(
-    df["OPENDATE"], format="%d-%m-%Y", errors="coerce"
-)
-df["CLOSEDATE"] = pd.to_datetime(
-    df["CLOSEDATE"], format="%d-%m-%Y", errors="coerce"
-)
+    # A closed record is a genuine closure only if no replacement school with
+    # the same LAESTAB opened the following day under a different URN.
+    closed = df.loc[
+        df["schstatus"].eq("Closed"), ["urn", "laestab", "closedate"]
+    ].rename(columns={"urn": "closed_urn", "closedate": "closed_date"})
+    opened = df.loc[
+        df["schstatus"].eq("Open"), ["urn", "laestab", "opendate"]
+    ].rename(columns={"urn": "open_urn", "opendate": "open_date"})
 
-print("\nDate data types:")
-print(df[["OPENDATE", "CLOSEDATE"]].dtypes)
-print("OPENDATE NaT:", df["OPENDATE"].isna().sum())
-print("CLOSEDATE NaT:", df["CLOSEDATE"].isna().sum())
+    transitions = closed.merge(opened, on="laestab", how="inner")
+    reopened_urns = transitions.loc[
+        transitions["closed_urn"].ne(transitions["open_urn"])
+        & transitions["open_date"].eq(
+            transitions["closed_date"] + pd.Timedelta(days=1)
+        ),
+        "closed_urn",
+    ].dropna().unique()
 
-# Keep closed schools and mark them for analysis
-df["IS_CLOSED"] = df["SCHSTATUS"].eq("Closed")
-print("\nClosed school marking:")
-print(df["IS_CLOSED"].value_counts())
+    df["is_closed"] = (
+        df["schstatus"].eq("Closed") & ~df["urn"].isin(reopened_urns)
+    )
 
-print("\nNAT value check:")
-for column in df.columns:
-    count = df[column].astype(str).str.strip().eq("NAT").sum()
-    if count:
-        print(column, ":", count)
+    return df
 
-print("\nURN check:")
-print("Missing URN:", df["URN"].astype(str).str.strip().eq("").sum())
-print("Duplicate URN:", df["URN"].duplicated().sum())
 
-df.to_csv("data/school_information_cleaned.csv", index=False)
-print("\nFinal dataset:", df.shape)
-print("Cleaned School Information dataset saved successfully!")
+if __name__ == "__main__":
+    source_path = Path("data/england_school_information.csv")
+    output_dir = source_path.parent / "processed"
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    cleaned_df = clean_school_info(source_path)
+    output_path = output_dir / "school_information_cleaned.csv"
+    cleaned_df.to_csv(output_path, index=False)
+    print(f"Cleaned School Information data saved to: {output_path}")
+    print(f"Rows: {len(cleaned_df):,}; columns: {len(cleaned_df.columns):,}")
+    print(f"Genuine closures: {int(cleaned_df['is_closed'].sum()):,}")
