@@ -6,25 +6,29 @@ import pandas as pd
 
 
 def clean_abs(raw_path: str | Path) -> pd.DataFrame:
-    """Load and clean absence data, returning the cleaned DataFrame.
-
-    The function is safe to import and call from pipeline.py. It does not write
-    files; the standalone entry point below saves the result to data/processed/.
-    """
-    df = pd.read_csv(raw_path, dtype="string")
+    """Load and clean absence data, returning the cleaned DataFrame."""
+    # Preserve literal strings; only truly empty cells become NA.
+    df = pd.read_csv(raw_path, dtype="string", keep_default_na=False)
+    df = df.replace("", pd.NA)
     df.columns = df.columns.str.strip().str.lower()
 
     # National aggregate rows are not individual school records. In this file,
     # all three NAT rows are also the rows with missing URN.
     df = df.loc[~df["la"].str.strip().eq("NAT")].copy()
 
-    # Keep URN as a string identifier and convert only percentage measures.
-    df["urn"] = df["urn"].astype("string")
+    # URN must match the integer dtype used by the other project datasets.
+    df["urn"] = df["urn"].astype(int)
     df["perctot"] = pd.to_numeric(df["perctot"], errors="coerce")
     df["ppersabs10"] = pd.to_numeric(df["ppersabs10"], errors="coerce")
 
     # IQR outliers are intentionally retained: they can represent real school
     # absence patterns, including specialist settings.
+    assert df["urn"].is_unique, "Absence dataset URN values must be unique."
+    for column in ("perctot", "ppersabs10"):
+        assert df[column].between(0, 100).all(), (
+            f"{column} contains values outside the valid 0-100 range."
+        )
+
     return df
 
 

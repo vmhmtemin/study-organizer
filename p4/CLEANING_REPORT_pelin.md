@@ -7,12 +7,12 @@
 | 1 | Missing `GENDER` values | 12 | Kept as missing (`NA`); no category was invented. |
 | 2 | Missing `ADMPOL` values | 1,203 | Kept as missing (`NA`). These are not the same as the source category `Not applicable`. |
 | 3 | Date fields stored as text | 2 columns | Parsed `OPENDATE` and `CLOSEDATE` using `%d-%m-%Y`; missing dates remain `NaT`. |
-| 4 | Duplicate religious-character labels | 4,136 `None` rows | Standardized `None` to `Does not apply`, since the source uses both labels for the same meaning. |
+| 4 | Duplicate religious-character labels | 4,136 literal `None` values | Preserved literal `None` during CSV import, then standardized them to `Does not apply`; 536 genuinely blank `RELCHAR` values remain missing. |
 | 5 | `AGEHIGH = 99` source code | 210 | Preserved `99`; documented as “no upper age limit,” not interpreted as age 99. |
 | 6 | Closed records that are academy conversions | 991 | Matched the same `LAESTAB` with a different `URN` opening the following day; these are not counted as genuine closures. |
 | 7 | Genuine school closures | 470 | `is_closed` is true only for closed records without the next-day replacement match. |
-| 8 | Identifier and column conventions | All rows | Column names converted to lowercase; `urn`, `la`, `estab`, and `laestab` retained as strings. |
-| 9 | `NAT` values | 0 | Checked across the dataset; none found. |
+| 8 | Identifier and column conventions | All rows | Column names converted to lowercase; `urn` converted to `int`; `la`, `estab`, and `laestab` retained as strings. |
+| 9 | Numeric age fields and validation | `AGELOW`, `AGEHIGH` | Converted age fields to numeric; preserved `AGEHIGH = 99` as the documented no-upper-age-limit source code. Asserted URN uniqueness. |
 | 10 | Final dataset | 25,547 | All source rows retained; `is_closed` added. |
 
 **Output:** `data/processed/school_information_cleaned.csv`
@@ -43,9 +43,9 @@ The IQR method flagged 1,202 `PERCTOT` values and 555 `PPERSABS10` values. These
 
 | Dataset | Original Rows | Final Rows | Main changes |
 |---|---:|---:|---|
-| School Information | 25,547 | 25,547 | Missing values preserved; date parsing; consistent labels; genuine closure flag; lowercase columns and string identifiers. |
-| Absence Data | 21,321 | 21,318 | Three national aggregate rows removed; percentage columns converted to numeric; outliers retained with context. |
+| School Information | 25,547 | 25,547 | True blanks preserved; literal `None` labels standardized; date parsing; numeric age fields; genuine closure flag; lowercase columns; integer URN. |
+| Absence Data | 21,321 | 21,318 | Three national aggregate rows removed; integer URN; percentage columns converted and range-checked; outliers retained with context. |
 
-Both cleaning functions accept `raw_path` and return a cleaned DataFrame, so they can be imported and called by `pipeline.py`. Running either file directly writes its output under `data/processed/`.
+Both cleaning functions accept `raw_path` and return a cleaned DataFrame, so they can be imported and called by `pipeline.py`. Both read CSV files with `keep_default_na=False`, then replace only empty strings with `pd.NA`, preserving literal `None` labels. `URN` is converted to `int` in both datasets to keep merge dtypes compatible. The ABS function asserts URN uniqueness and checks that both percentage columns stay within 0–100. Running either file directly writes its output under `data/processed/`.
 
 **Prepared by: Pelin**

@@ -6,21 +6,21 @@ import pandas as pd
 
 
 def clean_school_info(raw_path: str | Path) -> pd.DataFrame:
-    """Load and clean School Information data, returning the cleaned DataFrame.
-
-    The function is safe to import and call from pipeline.py. It does not write
-    files; the standalone entry point below saves the result to data/processed/.
-    """
-    df = pd.read_csv(raw_path, dtype="string")
+    """Load and clean School Information data, returning the cleaned DataFrame."""
+    # Preserve literal strings such as "None"; only truly empty cells become NA.
+    df = pd.read_csv(raw_path, dtype="string", keep_default_na=False)
+    df = df.replace("", pd.NA)
     df.columns = df.columns.str.strip().str.lower()
 
-    # Keep identifier fields as strings (never numeric IDs).
-    df["urn"] = df["urn"].astype("string")
-    df["la"] = df["la"].astype("string")
-    df["estab"] = df["estab"].astype("string")
-    df["laestab"] = df["laestab"].astype("string")
+    # URN must use the same integer dtype as the other project datasets.
+    df["urn"] = df["urn"].astype(int)
 
-    # Parse dates while preserving missing values as NaT.
+    # Keep other identifier fields as text.
+    for column in ("la", "estab", "laestab"):
+        if column in df.columns:
+            df[column] = df[column].astype("string")
+
+    # Parse dates while preserving genuinely missing values as NaT.
     df["opendate"] = pd.to_datetime(
         df["opendate"], format="%d-%m-%Y", errors="coerce"
     )
@@ -28,13 +28,14 @@ def clean_school_info(raw_path: str | Path) -> pd.DataFrame:
         df["closedate"], format="%d-%m-%Y", errors="coerce"
     )
 
-    # Blank values remain missing (NA); do not invent a GENDER or ADMPOL value.
-    # RELCHAR uses two source labels for the same meaning; standardize the label.
+    # Standardize the two literal source labels without changing real blanks.
     df["relchar"] = df["relchar"].replace({"None": "Does not apply"})
 
-    # AGEHIGH=99 is a source code meaning no upper age limit, not age 99.
-    # Preserve the source code and document its meaning rather than treating it
-    # as a literal age or converting it to a different numeric value.
+    # Age fields are numeric for dashboard use. AGEHIGH=99 remains the source
+    # code for "no upper age limit"; it is not interpreted as a literal age.
+    for column in ("agelow", "agehigh"):
+        if column in df.columns:
+            df[column] = pd.to_numeric(df[column], errors="coerce")
 
     # A closed record is a genuine closure only if no replacement school with
     # the same LAESTAB opened the following day under a different URN.
@@ -58,6 +59,7 @@ def clean_school_info(raw_path: str | Path) -> pd.DataFrame:
         df["schstatus"].eq("Closed") & ~df["urn"].isin(reopened_urns)
     )
 
+    assert df["urn"].is_unique, "School Information URN values must be unique."
     return df
 
 
@@ -72,3 +74,4 @@ if __name__ == "__main__":
     print(f"Cleaned School Information data saved to: {output_path}")
     print(f"Rows: {len(cleaned_df):,}; columns: {len(cleaned_df.columns):,}")
     print(f"Genuine closures: {int(cleaned_df['is_closed'].sum()):,}")
+    print(f"Missing RELCHAR: {int(cleaned_df['relchar'].isna().sum()):,}")
