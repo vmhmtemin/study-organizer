@@ -1,5 +1,6 @@
 import base64
 import io
+import sqlite3
 from pathlib import Path
 
 import matplotlib
@@ -11,37 +12,53 @@ from flask import Flask, render_template_string, request
 
 app = Flask(__name__)
 
-# app.py is in p4/dashboard; the processed data is in p4/data/processed.
+# app.py is in p4/dashboard; pipeline.py writes data/processed at repository root.
 APP_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = APP_DIR.parent if APP_DIR.name.lower() == "dashboard" else APP_DIR
+if APP_DIR.name.lower() == "dashboard" and APP_DIR.parent.name.lower() == "p4":
+    PROJECT_DIR = APP_DIR.parent.parent
+elif APP_DIR.name.lower() == "dashboard":
+    PROJECT_DIR = APP_DIR.parent
+else:
+    PROJECT_DIR = APP_DIR
+
 DATA_DIR = PROJECT_DIR / "data" / "processed"
-SCHOOL_FILE = DATA_DIR / "school_information_cleaned.csv"
-ABSENCE_FILE = DATA_DIR / "abs_cleaned.csv"
-KS4_FILE = DATA_DIR / "ks4.parquet"
+DB_FILE = DATA_DIR / "schools.db"
 
 
 def load_data():
-    """Load the cleaned school directory and absence datasets."""
-    schools = pd.read_csv(SCHOOL_FILE)
-    absence = pd.read_csv(ABSENCE_FILE)
+    """Load school information and absence data from the project SQLite database."""
+    if not DB_FILE.exists():
+        raise FileNotFoundError(
+            f"Database not found: {DB_FILE}. Run the project pipeline from the repository root first."
+        )
+
+    with sqlite3.connect(DB_FILE) as conn:
+        schools = pd.read_sql_query("SELECT * FROM school_info", conn)
+        absence = pd.read_sql_query("SELECT * FROM abs", conn)
 
     schools.columns = schools.columns.str.lower()
     absence.columns = absence.columns.str.lower()
-
     schools["urn"] = pd.to_numeric(schools["urn"], errors="raise").astype(int)
     absence["urn"] = pd.to_numeric(absence["urn"], errors="raise").astype(int)
     absence["perctot"] = pd.to_numeric(absence["perctot"], errors="coerce")
-
     return schools, absence
 
 
 def story_chart(absence):
-    """Hexbin of absence vs Attainment 8 (returns None if ks4.parquet is missing)."""
-    if not KS4_FILE.exists():
+    """Build an absence-versus-Attainment 8 chart using the KS4 SQLite table."""
+    if not DB_FILE.exists():
         return None
-    ks4 = pd.read_parquet(KS4_FILE, columns=["urn", "rectype", "att8scr"])
-    df = (ks4[ks4["rectype"] == 1]
-          .merge(absence[["urn", "perctot"]], on="urn", how="inner", validate="one_to_one")
+
+    with sqlite3.connect(DB_FILE) as conn:
+        ks4 = pd.read_sql_query(
+            # rectype 1 = mainstream schools; special schools (2) have very different absence
+            "SELECT urn, att8scr FROM ks4 WHERE rectype = '1'", conn
+        )
+
+    ks4.columns = ks4.columns.str.lower()
+    ks4["urn"] = pd.to_numeric(ks4["urn"], errors="coerce")
+    ks4["att8scr"] = pd.to_numeric(ks4["att8scr"], errors="coerce")
+    df = (ks4.merge(absence[["urn", "perctot"]], on="urn", how="inner")
           .dropna(subset=["att8scr", "perctot"]))
     if len(df) < 2:
         return None
@@ -219,7 +236,8 @@ def dashboard():
 
     total = len(schools)
     open_mask = schools["schstatus"].astype(str).str.strip().eq("Open")
-    closed_mask = schools["is_closed"].astype(str).str.lower().eq("true")
+    # SQLite stores True/False as 1/0
+    closed_mask = schools["is_closed"].fillna(0).astype(int).eq(1)
 
     open_count = int(open_mask.sum())
     closed_count = int(closed_mask.sum())
