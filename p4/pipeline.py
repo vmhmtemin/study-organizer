@@ -13,6 +13,8 @@ import os
 import sqlite3
 import time
 
+import pandas as pd
+
 from clean_abs import clean_abs
 from clean_census import clean_census
 from clean_ks4_rows import clean_ks4_rows
@@ -47,6 +49,34 @@ def raw_rows(path):
         return sum(1 for _ in file) - 1
 
 
+def run_ks4_values(ks4):
+    """Runs Efe's clean_ks4_values() on the text columns of Esma's table.
+
+    Efe's function works on text columns only (it was tested on the raw file), so urn
+    (int) and no_results (True/False) are kept aside and put back afterwards. It returns
+    (DataFrame, report). The KS4 measures used in the merge are then made numeric, so
+    SQL can calculate with them; the codes were already turned into NaN by Efe's step.
+    """
+    keep = ["urn", "no_results"]
+    values, values_report = clean_ks4_values(ks4.drop(columns=keep))
+    cleaned = values.copy()
+    for column in keep:
+        cleaned[column] = ks4[column]
+    cleaned = cleaned[list(ks4.columns)]          # same column order as Esma's table
+    assert len(cleaned) == len(ks4)
+    return cleaned, values_report
+
+
+def numeric_measures(ks4):
+    """Makes the KS4 measures used in the merge numeric, so SQL can calculate with them.
+    "53.1%" -> 53.1; codes that are left (SUPP, NE, ...) -> NaN."""
+    ks4 = ks4.copy()
+    for column in KS4_COLUMNS[1:]:
+        text = ks4[column].astype("string").str.strip().str.rstrip("%")
+        ks4[column] = pd.to_numeric(text, errors="coerce")
+    return ks4
+
+
 def clean_all(report):
     """Cleans the five raw files. Returns {table name: cleaned DataFrame}."""
     tables = {}
@@ -62,11 +92,20 @@ def clean_all(report):
         tables[name] = table
 
     start = time.perf_counter()
-    if clean_ks4_values is not None:
-        tables["ks4"] = clean_ks4_values(tables["ks4"])
-        note = "codes -> NaN, percentages -> numbers"
-    else:
+    if clean_ks4_values is None:
+        status = "missing"
         note = "skipped: clean_ks4_values.py is not in p4/ yet, ks4 values stay as text"
+    else:
+        try:
+            tables["ks4"], values_report = run_ks4_values(tables["ks4"])
+            status = "ok"
+            note = (f"{sum(values_report['special_codes'].values()):,} codes -> NaN, "
+                    f"{values_report['percentage_values_converted']:,} percentages -> numbers")
+        except Exception as error:      # any error in this step: report it, keep the text values
+            status = "failed"
+            note = f"failed: {type(error).__name__} in clean_ks4_values(), ks4 values stay as text"
+    report["ks4_values"] = status
+    tables["ks4"] = numeric_measures(tables["ks4"])
     report["steps"].append({"step": "clean ks4 values", "rows_in": len(tables["ks4"]),
                             "rows_out": len(tables["ks4"]), "columns": tables["ks4"].shape[1],
                             "seconds": round(time.perf_counter() - start, 2), "note": note})
@@ -143,7 +182,7 @@ def run():
     ]
     report["result"] = {"schools": len(merged), "columns": merged.shape[1],
                         "sqlite_tables": len(tables) + 1,
-                        "ks4_values": clean_ks4_values is not None,
+                        "ks4_values": report["ks4_values"],
                         "with_ks4_results": int((merged["no_results"] == False).sum()),
                         "ks4_without_results": int((merged["no_results"] == True).sum())}
 

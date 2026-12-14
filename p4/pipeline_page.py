@@ -134,8 +134,9 @@ def flow(report):
                       f"<div class='meta num'>{step['rows_in']:,} rows</div></div>")
         extra = ""
         if step["table"] == "ks4":
-            extra = ("<span class='pill ok'>+ clean_ks4_values</span>" if result["ks4_values"]
-                     else "<span class='pill wait'>values step pending</span>")
+            extra = {"ok": "<span class='pill ok'>+ clean_ks4_values</span>",
+                     "missing": "<span class='pill wait'>values step pending</span>",
+                     "failed": "<span class='pill wait'>values step failed</span>"}[result["ks4_values"]]
         pill = f"<span class='pill removed num'>−{removed:,}</span> " if removed else ""
         clean_nodes += (f"<a class='node arrow' href='/pipeline/table/{escape(step['table'])}' "
                         f"style='grid-column:2;grid-row:{row}'>"
@@ -210,8 +211,9 @@ def pipeline():
                     "<button class='btn primary'>Run pipeline</button></form>")
     result = report["result"]
     checks = "".join(f"<div class='check'><b>✓</b><span>{escape(c)}</span></div>" for c in report["checks"])
-    banner = "" if result["ks4_values"] else (
-        "<div class='banner'>KS4 values are still text: <code>p4/clean_ks4_values.py</code> is missing.</div>")
+    values_step = next(s for s in report["steps"] if s["step"] == "clean ks4 values")
+    banner = "" if result["ks4_values"] == "ok" else (
+        f"<div class='banner'>KS4 values step: {escape(values_step['note'])}</div>")
     body = f"""
 <div class="top">
   <div><h1>Pipeline</h1><p class="sub">Last run {escape(report['started'])}</p></div>
