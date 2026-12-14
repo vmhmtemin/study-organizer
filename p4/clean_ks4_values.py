@@ -1,19 +1,54 @@
 
+import os
 import pandas as pd
 import numpy as np
-import os
 
 
 def clean_ks4_values(df):
 
     df = df.copy()
 
-    # Step 1: Replace special missing-value codes
+    original_shape = df.shape
+
     special_codes = ["NP", "NE", "SUPP", "LOWCOV"]
+
+    special_counts = {
+        code: int(df.eq(code).sum().sum())
+        for code in special_codes
+    }
 
     df = df.replace(special_codes, np.nan)
 
-    # Step 2: Detect percentage values in all columns
+    numeric_probe = df.replace(
+        r"^\s*-?\d+(?:\.\d+)?%\s*$",
+        lambda x: x.group().replace("%", "").strip(),
+        regex=True
+    )
+
+    numeric_values = numeric_probe.apply(
+        pd.to_numeric,
+        errors="coerce"
+    )
+
+    non_empty = df.notna() & df.ne("")
+
+    numeric_columns = (
+        numeric_values.notna().sum()
+        == non_empty.sum()
+    )
+
+    numeric_columns = numeric_columns[
+        numeric_columns
+    ].index
+
+    na_counts = int(
+        df.loc[:, numeric_columns].eq("NA").sum().sum()
+    )
+
+    df.loc[:, numeric_columns] = (
+        df.loc[:, numeric_columns].replace("NA", np.nan)
+    )
+
     percentage_pattern = r"^\s*-?\d+(?:\.\d+)?%\s*$"
 
     percentage_mask = df.apply(
@@ -23,20 +58,33 @@ def clean_ks4_values(df):
         )
     )
 
+    percentage_count = int(percentage_mask.sum().sum())
+
     percentage_columns = percentage_mask.any()
 
-    # Step 3: Remove percentage signs
-    columns_to_convert = percentage_columns[
+    percentage_columns = percentage_columns[
         percentage_columns
     ].index
 
-    df[columns_to_convert] = (
-        df[columns_to_convert]
+    df.loc[:, percentage_columns] = (
+        df.loc[:, percentage_columns]
         .replace(r"%", "", regex=True)
         .apply(pd.to_numeric, errors="coerce")
     )
 
-    return df
+    report = {
+        "original_rows": original_shape[0],
+        "original_columns": original_shape[1],
+        "cleaned_rows": df.shape[0],
+        "cleaned_columns": df.shape[1],
+        "special_codes": special_counts,
+        "na_replacements": na_counts,
+        "percentage_values_converted": percentage_count,
+        "percentage_columns_converted": len(percentage_columns),
+        "new_missing_values": int(df.isna().sum().sum())
+    }
+
+    return df, report
 
 
 if __name__ == "__main__":
@@ -51,29 +99,9 @@ if __name__ == "__main__":
         low_memory=False
     )
 
-    print("Original shape:", df.shape)
+    print("Starting KS4 value cleaning...")
 
-    cleaned_df = clean_ks4_values(df)
-
-    print("Cleaned shape:", cleaned_df.shape)
-
-    special_codes = ["NP", "NE", "SUPP", "LOWCOV"]
-
-    remaining_codes = (
-        cleaned_df.isin(special_codes).sum().sum()
-    )
-
-    print("Remaining special codes:", remaining_codes)
-
-    remaining_percentages = (
-        cleaned_df.select_dtypes(include="string")
-        .apply(
-            lambda col: col.str.contains("%", na=False)
-        )
-        .sum().sum()
-    )
-
-    print("Remaining percentage values:", remaining_percentages)
+    cleaned_df, report = clean_ks4_values(df)
 
     os.makedirs("data/processed", exist_ok=True)
 
@@ -82,6 +110,24 @@ if __name__ == "__main__":
         index=False
     )
 
-    print("Cleaned file saved successfully!")
+    with open(
+        "data/processed/ks4_cleaning_report.txt",
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        file.write("KS4 VALUE CLEANING REPORT\n")
+        file.write("========================\n\n")
+
+        for key, value in report.items():
+            file.write(f"{key}: {value}\n")
+
+    print("\nCLEANING REPORT")
+
+    for key, value in report.items():
+        print(f"{key}: {value}")
+
+    print("\nCleaned CSV saved successfully!")
+    print("Cleaning report saved successfully!")
 
 
