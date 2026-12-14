@@ -117,7 +117,7 @@ Added the Week 10 class topics on top of the database application, so the same b
 
 ### My functions
 - `merge_tables.py`: `merge_schools`
-- `pipeline.py`: `add_step`, `raw_rows`, `run_ks4_values`, `numeric_measures`, `clean_all`, `save_to_sqlite`, `run`
+- `pipeline.py`: `add_step`, `raw_rows`, `clean_all`, `save_to_sqlite`, `run`
 - `pipeline_page.py`: `overview`, `run_page`, `start_run`, `run_status`, `tables`, `table`, `schools`, `school`, `checks`, `download`; `pipeline_ui.py`: `layout`, `header`, `link_with`, `cell`
 
 ### Merge

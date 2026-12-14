@@ -4,3 +4,4 @@ apscheduler<4
 flask
 pandas
 pyarrow
+matplotlib
