@@ -1,61 +1,64 @@
-import csv
+import os
 import pandas as pd
-from collections import Counter
 
 
 def clean_ks4_rows(raw_path, selected_columns=None):
 
-    # 1. Read the raw CSV file
-    with open(raw_path, encoding="utf-8-sig", newline="") as file:
-        reader = csv.reader(file)
-        header = next(reader)
-        rows = list(reader)
+    # 1. Read CSV and automatically handle short rows
+    df = pd.read_csv(
+        raw_path,
+        dtype=str,
+        keep_default_na=False,
+        encoding="utf-8-sig"
+    )
 
-    print("Raw rows:", len(rows))
-    print("Raw row lengths:", Counter(len(row) for row in rows))
+    print("Raw shape:", df.shape)
+    original_columns = len(df.columns)
 
-    # 2. Filter and repair rows
-    cleaned_rows = []
+    # 2. Standardize column names
+    df.columns = df.columns.str.strip().str.lower()
 
-    for row in rows:
-        if not row or row[0] not in ("1", "2"):
-            continue
+    # 3. Keep school-level records only
+    df = df[df["rectype"].isin(["1", "2"])].copy()
 
-        if len(row) > len(header):
-            raise ValueError("Unexpected extra fields")
-
-        row = row + [""] * (len(header) - len(row))
-        cleaned_rows.append(row)
-
-    # 3. Create DataFrame
-    df = pd.DataFrame(cleaned_rows, columns=header)
+    print("School records:", len(df))
 
     # 4. Check and convert URN
-    df["URN"] = df["URN"].str.strip()
-    print("Empty URN:", (df["URN"] == "").sum())
+    df["urn"] = df["urn"].str.strip()
 
-    df = df[df["URN"] != ""].copy()
-    df["URN"] = df["URN"].astype(int)
+    print("Empty URN:", (df["urn"] == "").sum())
 
-    print("Duplicate URN:", df["URN"].duplicated().sum())
+    df = df[df["urn"] != ""].copy()
+    df["urn"] = df["urn"].astype(int)
 
-    # 5. Validation
-    assert df["URN"].is_unique
-    assert df["RECTYPE"].isin(["1", "2"]).all()
-    assert len(df.columns) == len(header)
+    print("Duplicate URN:", df["urn"].duplicated().sum())
 
-    # 6. Optional column selection
+    # 5. Identify schools without KS4 results
+    df["no_results"] = df.loc[:, "tpup":].eq("").all(axis=1)
+
+    print("Schools without results:", df["no_results"].sum())
+
+    # 6. Validation
+    assert df["urn"].is_unique
+    assert df["rectype"].isin(["1", "2"]).all()
+    assert len(df.columns) == original_columns + 1
+
+    # 7. Optional column selection
     if selected_columns is not None:
-        if "URN" not in selected_columns:
+        columns = pd.Index(selected_columns).str.lower()
+
+        if "urn" not in columns:
             raise ValueError("URN must be retained")
 
-        df = df[selected_columns].copy()
+        if "no_results" not in columns:
+            columns = columns.append(pd.Index(["no_results"]))
+
+        df = df[columns].copy()
 
     return df.reset_index(drop=True)
 
 
 if __name__ == "__main__":
-    import os
 
     df = clean_ks4_rows("data/england_ks4.csv")
 

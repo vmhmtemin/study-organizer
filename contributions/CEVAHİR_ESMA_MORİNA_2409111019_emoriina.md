@@ -83,31 +83,55 @@ and handling invalid task IDs.
 ### What I Did
 
 - Analyzed the structure of the raw KS4 dataset.
-- Identified inconsistent row lengths using the CSV module.
-- Repaired missing trailing fields.
-- Filtered school-level records using RECTYPE.
+- Identified inconsistent row lengths.
+- Used Pandas to handle missing trailing fields automatically.
+- Replaced explicit loops with vectorized Pandas operations.
+- Filtered school-level records using rectype.
 - Removed 155 aggregate records.
+- Preserved 119 school records without reported KS4 results.
+- Created a Boolean no_results column.
+- Standardized column names to lowercase.
 - Validated missing and duplicate URN values.
 - Converted school identifiers to integers.
 - Implemented optional column selection.
-- Created a reusable cleaning function using Pandas.
+- Created a reusable cleaning function for pipeline integration.
 - Exported the structurally cleaned dataset as a CSV file.
-- Prepared a detailed data cleaning report.
+- Prepared and updated a detailed data cleaning report.
+
+### Concepts Used
+
+- Pandas DataFrames
+- Vectorized operations
+- Boolean filtering
+- Missing data handling
+- Data type conversion
+- Data validation
+- Modular functions
+- CSV file operations
 
 ### How I Tested
 
-- Executed the script in VS Code.
-- Verified that the output contains 5,709 rows and 429 columns.
+- Executed the cleaning script in VS Code.
+- Verified that the output contains 5,709 rows and 430 columns.
 - Checked that all school URNs are unique and non-empty.
-- Tested optional column selection with 11 columns.
-- Read the exported CSV again to verify the saved output.
+- Verified that 119 schools are flagged with no_results.
+- Verified optional column selection and automatic retention of no_results.
+- Read the exported CSV again and verified its structure and Boolean values.
 
 ### Files I Created
 
 - p4/clean_ks4_rows.py
 - p4/CLEANING_REPORT_esma.md
 
+### Presentation
+
+- Responsible for preparing the Project 4 presentation
+  together with Pelin Aslantaş.
+
 ### Result
 
 Successfully completed the KS4 structural cleaning stage
-and prepared the dataset for value cleaning and integration.
+using Pandas library functions without explicit loops.
+
+Preserved valid school records and prepared the dataset
+for value cleaning and integration with other datasets.
