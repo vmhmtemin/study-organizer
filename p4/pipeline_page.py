@@ -1,116 +1,40 @@
-"""Bonus: a browser page for the pipeline.
+"""Bonus: the web interface of the pipeline.
 
     python p4/pipeline_page.py    then open http://127.0.0.1:5001/pipeline
 
-/pipeline                 steps, merge coverage and checks of the last run
-POST /pipeline/run        "Run again" button: runs pipeline.py, then shows the new report
-/pipeline/table/<name>    one SQLite table: its size and first rows (click a step)
-/pipeline/school?urn=...  one school: which tables have data for it
-/pipeline/download/<file> schools.csv or pipeline_report.json
-/pipeline.json            the report as JSON
+Overview  /pipeline                  numbers, the pipeline as a flow, merge coverage
+Run       /pipeline/run              run the pipeline and watch every step finish
+Tables    /pipeline/tables           the six SQLite tables; open one to page, sort and search it
+Schools   /pipeline/schools?q=...    find a school by name, town or URN, open its profile
+Checks    /pipeline/checks           every check of the last run and the note of every step
+Data      /pipeline/download/<file>, /pipeline.json, /pipeline/status (JSON for the Run page)
 """
 
 import json
 import os
 import sqlite3
+import threading
 from html import escape
 
 from flask import Flask, redirect, request, send_from_directory
 
 import pipeline as pipe
+from merge_tables import ID_COLUMNS
+from pipeline_ui import cell, header, layout, link_with
 
-OUT = pipe.OUT
-REPORT = f"{OUT}/pipeline_report.json"
-TABLES = ["schools", "school_info", "census", "abs", "ks4", "pupdest"]   # allowed table names
+REPORT = f"{pipe.OUT}/pipeline_report.json"
+TABLES = ["schools", "school_info", "census", "abs", "ks4", "pupdest"]   # the only allowed names
+SOURCES = TABLES[1:]
 DOWNLOADS = ["schools.csv", "pipeline_report.json"]
-SAMPLE_ROWS = 20
+PAGE_SIZE = 25
 app = Flask(__name__)
 
-STYLE = """
-:root { --ink:#16202e; --muted:#667085; --line:#e4e7ec; --card:#ffffff; --bg:#f5f7fa;
-        --blue:#2563eb; --blue-soft:#e8efff; --green:#15803d; --green-soft:#e7f6ec;
-        --amber:#b45309; --amber-soft:#fdf1e2; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink);
-       font: 15px/1.45 -apple-system, "Segoe UI", Arial, sans-serif; }
-main { max-width: 1180px; margin: 0 auto; padding: 40px 32px 64px; }
-h1 { font-size: 30px; margin: 0; letter-spacing: -0.02em; }
-h2 { font-size: 18px; margin: 44px 0 14px; }
-a { color: inherit; text-decoration: none; }
-.sub { color: var(--muted); margin: 4px 0 0; }
-.num { font-variant-numeric: tabular-nums; }
-code { font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-
-.top { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
-.actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.btn { display: inline-block; border: 1px solid var(--line); background: var(--card); color: var(--ink);
-       padding: 10px 14px; border-radius: 10px; font-family: inherit; font-size: 14px;
-       font-weight: 600; line-height: 1; cursor: pointer; }
-.btn:hover { border-color: #b5bfcc; }
-.btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
-.btn.primary:hover { background: #1d4fd7; }
-.btn:disabled { opacity: 0.6; cursor: wait; }
-
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 26px; }
-.stat { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; }
-.stat b { display: block; font-size: 30px; letter-spacing: -0.02em; }
-.stat span { color: var(--muted); font-size: 13px; }
-.stat.ok b { color: var(--green); }
-.banner { margin-top: 18px; padding: 12px 16px; border-radius: 12px; background: var(--amber-soft); color: var(--amber); }
-
-.flow { display: grid; grid-template-columns: 1.1fr 1.1fr 1fr 0.9fr;
-        grid-template-rows: repeat(5, auto); column-gap: 46px; row-gap: 10px; }
-.col-title { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
-.node { position: relative; display: block; background: var(--card); border: 1px solid var(--line);
-        border-radius: 12px; padding: 11px 14px; }
-a.node:hover { border-color: var(--blue); box-shadow: 0 2px 10px rgba(37, 99, 235, 0.12); }
-.node .name { font-weight: 600; font-size: 14px; }
-.node .meta, .meta { color: var(--muted); font-size: 13px; }
-.node.arrow::after { content: "→"; position: absolute; right: -32px; top: 50%;
-                     transform: translateY(-50%); color: #98a2b3; font-size: 18px; }
-.tall { grid-row: 1 / span 5; align-self: center; padding: 20px 18px; }
-.tall .big { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; margin: 6px 0 2px; }
-.merge { background: var(--blue-soft); border-color: #c7d7fe; }
-.db { background: #f0fdf4; border-color: #bbe5c8; }
-.pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; margin-top: 6px; }
-.pill.removed { background: #f2f4f7; color: #475467; }
-.pill.ok { background: var(--green-soft); color: var(--green); }
-.pill.wait { background: var(--amber-soft); color: var(--amber); }
-.tables { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; }
-.tables a { display: block; padding: 3px 0; color: #1f6f3a; }
-.tables a:hover { text-decoration: underline; }
-
-.panel { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 6px 22px; }
-.cov { display: grid; grid-template-columns: 110px 1fr 190px; align-items: center; gap: 16px;
-       padding: 14px 0; border-bottom: 1px solid var(--line); }
-.cov:last-child { border-bottom: 0; }
-.track { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: #f2f4f7; }
-.track .in { background: var(--blue); } .track .out { background: #f59e0b; }
-.cov .why { grid-column: 2 / span 2; color: var(--muted); font-size: 13px; margin-top: -6px; }
-.legend { color: var(--muted); font-size: 13px; margin: 0 0 10px; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 5px 0 12px; }
-
-.find { display: flex; gap: 8px; }
-.find input { padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; font-family: inherit; font-size: 14px; width: 200px; }
-.checks { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.check { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: flex; gap: 10px; }
-.check b { color: var(--green); }
-
-.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: 14px; }
-table.data { border-collapse: collapse; font-size: 13px; white-space: nowrap; }
-.wide table.data { width: 100%; }
-table.data th, table.data td { padding: 7px 12px; border-bottom: 1px solid var(--line); text-align: left; }
-table.data th { background: #f9fafb; position: sticky; top: 0; }
-.yes { color: var(--green); font-weight: 600; } .no { color: var(--muted); }
-"""
+# State of a run started from the browser. The lock makes sure only one run happens at a time.
+RUN = {"running": False, "steps": [], "error": ""}
+RUN_LOCK = threading.Lock()
 
 
-def page(title, body):
-    return (f"<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>"
-            f"<meta name='viewport' content='width=device-width, initial-scale=1'>"
-            f"<title>{escape(title)}</title><style>{STYLE}</style></head>"
-            f"<body><main>{body}</main></body></html>")
-
+# ---------- reading the report and the database ----------
 
 def load_report():
     try:
@@ -120,52 +44,67 @@ def load_report():
         return None
 
 
+def last_run():
+    report = load_report()
+    return report["started"] if report else ""
+
+
+def connect():
+    """Opens the database read-only, so the pages can never change the data."""
+    path = os.path.abspath(pipe.DB_PATH)
+    if not os.path.exists(path):
+        return None
+    return sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+
+
+def columns_of(conn, table):
+    return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]   # table is checked first
+
+
+def page(title, active, body):
+    return layout(title, active, body, last_run())
+
+
+def no_data(active):
+    body = header("No data yet") + ("<div class='card empty' style='margin-top:24px'>Run the pipeline first."
+                                    "<p><a class='btn primary' href='/pipeline/run'>Go to Run</a></p></div>")
+    return page("No data", active, body), 404
+
+
+# ---------- Overview ----------
+
 def flow(report):
-    """Four columns: raw files -> cleaned tables -> merge -> SQLite. Cleaned steps are links."""
+    """Four columns: raw files -> cleaned tables -> merge -> SQLite. Every box is a link."""
     cleans = [s for s in report["steps"] if s.get("table")]
     merge = next(s for s in report["steps"] if s["step"] == "merge on urn")
-    result = report["result"]
-
-    raw_nodes, clean_nodes = "", ""
+    status = report["result"]["ks4_values"]
+    titles = "".join(f"<div class='col-title' style='grid-column:{i};grid-row:1'>{t}</div>"
+                     for i, t in enumerate(["Raw CSV", "Cleaned", "Merge", "SQLite"], start=1))
+    boxes = ""
     for row, step in enumerate(cleans, start=1):
         removed = step["rows_in"] - step["rows_out"]
-        raw_nodes += (f"<div class='node arrow' style='grid-column:1;grid-row:{row}'>"
-                      f"<div class='name'><code>{escape(step['file'])}</code></div>"
-                      f"<div class='meta num'>{step['rows_in']:,} rows</div></div>")
+        boxes += (f"<div class='node arrow' style='grid-column:1;grid-row:{row}'>"
+                  f"<div class='name'><code>{escape(step['file'])}</code></div>"
+                  f"<div class='meta num'>{step['rows_in']:,} rows</div></div>")
         extra = ""
         if step["table"] == "ks4":
             extra = {"ok": "<span class='pill ok'>+ clean_ks4_values</span>",
                      "missing": "<span class='pill wait'>values step pending</span>",
-                     "failed": "<span class='pill wait'>values step failed</span>"}[result["ks4_values"]]
+                     "failed": "<span class='pill wait'>values step failed</span>"}[status]
         pill = f"<span class='pill removed num'>−{removed:,}</span> " if removed else ""
-        clean_nodes += (f"<a class='node arrow' href='/pipeline/table/{escape(step['table'])}' "
-                        f"style='grid-column:2;grid-row:{row}'>"
-                        f"<div class='name'><code>{escape(step['function'])}()</code></div>"
-                        f"<div class='meta num'>{step['rows_out']:,} rows · {step['columns']} columns</div>"
-                        f"{pill}{extra}</a>")
-
+        boxes += (f"<a class='node arrow' href='/pipeline/table/{step['table']}' style='grid-column:2;grid-row:{row}'>"
+                  f"<div class='name'><code>{escape(step['function'])}()</code></div>"
+                  f"<div class='meta num'>{step['rows_out']:,} rows · {step['columns']} columns</div>{pill}{extra}</a>")
     links = "".join(f"<li><a href='/pipeline/table/{t}'><code>{t}</code></a></li>" for t in TABLES)
-    return f"""
-<div class="flow">
-  <div class="col-title" style="grid-column:1;grid-row:1;margin-top:-26px">Raw CSV</div>
-  <div class="col-title" style="grid-column:2;grid-row:1;margin-top:-26px">Cleaned</div>
-  <div class="col-title" style="grid-column:3;grid-row:1;margin-top:-26px">Merge</div>
-  <div class="col-title" style="grid-column:4;grid-row:1;margin-top:-26px">SQLite</div>
-  {raw_nodes}{clean_nodes}
-  <a class="node tall merge arrow" href="/pipeline/table/schools" style="grid-column:3">
-    <div class="name"><code>merge_schools()</code></div>
-    <div class="big num">{merge['rows_out']:,}</div>
-    <div class="meta">schools · {merge['columns']} columns</div>
-    <div class="meta" style="margin-top:10px">left join on <code>urn</code><br>
-      <code>validate="one_to_one"</code><br><code>indicator</code> → <code>in_&lt;table&gt;</code></div>
-  </a>
-  <div class="node tall db" style="grid-column:4">
-    <div class="name"><code>schools.db</code></div>
-    <div class="big num">{result['sqlite_tables']}</div>
-    <div class="meta">tables</div>
-    <ul class="tables">{links}</ul>
-  </div>
-</div>"""
+    return (f"<div class='flow'>{titles}{boxes}"
+            f"<a class='node tall merge arrow' href='/pipeline/table/schools' style='grid-column:3'>"
+            f"<div class='name'><code>merge_schools()</code></div><div class='big num'>{merge['rows_out']:,}</div>"
+            f"<div class='meta'>schools · {merge['columns']} columns</div>"
+            f"<div class='meta' style='margin-top:10px'>left join on <code>urn</code><br>"
+            f"<code>validate=\"one_to_one\"</code><br><code>indicator</code> → <code>in_&lt;table&gt;</code></div></a>"
+            f"<div class='node tall db' style='grid-column:4'><div class='name'><code>schools.db</code></div>"
+            f"<div class='big num'>{report['result']['sqlite_tables']}</div><div class='meta'>tables</div>"
+            f"<ul class='links'>{links}</ul></div></div>")
 
 
 def coverage(report):
@@ -173,142 +112,307 @@ def coverage(report):
     for row in report["coverage"]:
         if row["table"] == "school_info":
             continue
-        share_in = row["matched"] / row["rows"] * 100
+        share = row["matched"] / row["rows"] * 100
         why = ""
         if row.get("unmatched_types"):
             parts = ", ".join(f"{escape(k)} {v:,}" for k, v in row["unmatched_types"].items())
             why = f"<div class='why'>Not in school_info: {parts}</div>"
         unmatched = f" · {row['not_in_base']:,} unmatched" if row["not_in_base"] else ""
         rows += (f"<div class='cov'><b><code>{escape(row['table'])}</code></b>"
-                 f"<div class='track'><div class='in' style='width:{share_in}%'></div>"
-                 f"<div class='out' style='width:{100 - share_in}%'></div></div>"
+                 f"<div class='track'><div class='in' style='width:{share}%'></div>"
+                 f"<div class='out' style='width:{100 - share}%'></div></div>"
                  f"<div class='meta num'>{row['matched']:,} / {row['rows']:,}{unmatched}</div>{why}</div>")
     return ("<p class='legend'><i style='background:var(--blue)'></i>matched"
             "<i style='background:#f59e0b'></i>not in school_info</p>"
-            f"<div class='panel'>{rows}</div>")
+            f"<div class='card'>{rows}</div>")
 
 
-def data_table(columns, rows):
-    head = "".join(f"<th>{escape(str(c))}</th>" for c in columns)
-    body = ""
-    for row in rows:
-        cells = ""
-        for column, value in zip(columns, row):
-            if column.startswith("in_"):
-                cells += "<td class='yes'>yes</td>" if value else "<td class='no'>no</td>"
-            else:
-                cells += f"<td>{'' if value is None else escape(str(value))}</td>"
-        body += f"<tr>{cells}</tr>"
-    return f"<div class='scroll'><table class='data'><tr>{head}</tr>{body}</table></div>"
+def values_banner(report):
+    if report["result"]["ks4_values"] == "ok":
+        return ""
+    note = next(s for s in report["steps"] if s["step"] == "clean ks4 values")["note"]
+    return f"<div class='banner'>KS4 values step: {escape(note)}</div>"
 
 
 @app.get("/pipeline")
-def pipeline():
+def overview():
     report = load_report()
     if report is None:
-        return page("Pipeline", "<h1>Pipeline</h1><p class='sub'>No run yet.</p>"
-                    "<form method='post' action='/pipeline/run' style='margin-top:18px'>"
-                    "<button class='btn primary'>Run pipeline</button></form>")
+        return no_data("overview")
     result = report["result"]
-    checks = "".join(f"<div class='check'><b>✓</b><span>{escape(c)}</span></div>" for c in report["checks"])
-    values_step = next(s for s in report["steps"] if s["step"] == "clean ks4 values")
-    banner = "" if result["ks4_values"] == "ok" else (
-        f"<div class='banner'>KS4 values step: {escape(values_step['note'])}</div>")
-    body = f"""
-<div class="top">
-  <div><h1>Pipeline</h1><p class="sub">Last run {escape(report['started'])}</p></div>
-  <div class="actions">
-    <form method="post" action="/pipeline/run" onsubmit="this.querySelector('button').disabled=true;
-      this.querySelector('button').textContent='Running…'">
-      <button class="btn primary">Run again</button></form>
-    <a class="btn" href="/pipeline/download/schools.csv">schools.csv</a>
-    <a class="btn" href="/pipeline/download/pipeline_report.json">Report JSON</a>
-  </div>
-</div>
-<div class="stats">
-  <div class="stat"><b class="num">{result['schools']:,}</b><span>schools</span></div>
-  <div class="stat"><b class="num">{result['with_ks4_results']:,}</b><span>with KS4 results</span></div>
-  <div class="stat"><b class="num">{result['ks4_without_results']:,}</b><span>KS4 schools without results</span></div>
-  <div class="stat ok"><b class="num">{len(report['checks'])}/{len(report['checks'])}</b><span>checks passed</span></div>
-</div>
-{banner}
-<h2 style="margin-bottom:40px">Steps</h2>{flow(report)}
-<h2>Find a school</h2>
-<form class="find" method="get" action="/pipeline/school">
-  <input name="urn" placeholder="URN, e.g. 100000" inputmode="numeric" required>
-  <button class="btn">Find</button></form>
-<h2>Merge coverage</h2>{coverage(report)}
-<h2>Checks</h2><div class="checks">{checks}</div>"""
-    return page("Pipeline", body)
+    actions = ("<a class='btn' href='/pipeline/download/schools.csv'>schools.csv</a>"
+               "<a class='btn' href='/pipeline/download/pipeline_report.json'>Report JSON</a>"
+               "<a class='btn primary' href='/pipeline/run'>Run</a>")
+    body = (header("Overview", f"{result['schools']:,} schools · {result['columns']} columns", actions) +
+            f"""<div class="stats">
+  <div class="card stat"><b class="num">{result['schools']:,}</b><span>schools</span></div>
+  <div class="card stat"><b class="num">{result['with_ks4_results']:,}</b><span>with KS4 results</span></div>
+  <div class="card stat"><b class="num">{result['ks4_without_results']:,}</b><span>KS4 schools without results</span></div>
+  <a class="card stat ok" href="/pipeline/checks"><b class="num">{len(report['checks'])}/{len(report['checks'])}</b><span>checks passed</span></a>
+</div>{values_banner(report)}
+<h2 style="margin-bottom:40px">Pipeline</h2>{flow(report)}
+<h2>Merge coverage</h2>{coverage(report)}""")
+    return page("Overview", "overview", body)
+
+
+# ---------- Run ----------
+
+def run_in_background():
+    def on_step(step):
+        RUN["steps"].append(step["step"])
+    try:
+        pipe.run(progress=on_step)
+    except Exception as error:          # shown on the Run page instead of a crash
+        RUN["error"] = f"{type(error).__name__}: {error}"
+    finally:
+        RUN["running"] = False
 
 
 @app.post("/pipeline/run")
-def run_again():
-    try:
-        pipe.run()
-    except (AssertionError, FileNotFoundError, ValueError) as error:
-        message = escape(str(error) or type(error).__name__)
-        return page("Pipeline", f"<h1>Run failed</h1><p class='banner'>{message}</p>"
-                    "<p><a class='btn' href='/pipeline'>Back</a></p>"), 500
-    return redirect("/pipeline")                  # back to the page, now with the new report
+def start_run():
+    with RUN_LOCK:
+        if not RUN["running"]:
+            RUN.update(running=True, steps=[], error="")
+            threading.Thread(target=run_in_background, daemon=True).start()
+    return redirect("/pipeline/run")
+
+
+@app.get("/pipeline/status")
+def run_status():
+    return {"running": RUN["running"], "done": RUN["steps"], "error": RUN["error"],
+            "all": pipe.STEP_NAMES}
+
+
+@app.get("/pipeline/run")
+def run_page():
+    report = load_report()
+    timing = {s["step"]: s for s in report["steps"]} if report else {}
+    items = ""
+    for name in pipe.STEP_NAMES:
+        step = timing.get(name)
+        detail = f"{step['rows_out']:,} rows" if step else ""
+        seconds = f"{step['seconds']}s" if step else ""
+        items += (f"<li class='pending' data-step='{escape(name)}'><span class='dot'></span>"
+                  f"<span>{escape(name)}</span><span class='meta num'>{detail}</span>"
+                  f"<span class='meta num'>{seconds}</span></li>")
+    button = ("<form method='post' action='/pipeline/run'>"
+              "<button class='btn primary' id='go'>Run pipeline</button></form>")
+    body = header("Run", "Clean → merge → SQLite", button) + f"""
+<div id="msg"></div>
+<div class="card" style="margin-top:24px"><ul class="steps" id="steps">{items}</ul></div>
+<script>
+const steps = [...document.querySelectorAll('#steps li')];
+function paint(data) {{
+  const done = new Set(data.done);
+  let activeSet = false;
+  steps.forEach(li => {{
+    const name = li.dataset.step;
+    li.className = 'pending';
+    li.querySelector('.dot').textContent = '';
+    if (done.has(name)) {{ li.className = 'done'; li.querySelector('.dot').textContent = '✓'; }}
+    else if (data.running && !activeSet) {{ li.className = 'active'; activeSet = true; }}
+    else if (data.error && !activeSet) {{ li.className = 'fail'; li.querySelector('.dot').textContent = '!'; activeSet = true; }}
+  }});
+  document.getElementById('go').disabled = data.running;
+  document.getElementById('go').textContent = data.running ? 'Running…' : 'Run pipeline';
+  document.getElementById('msg').innerHTML = data.error
+    ? '<div class="banner err">' + data.error.replace(/</g, '&lt;') + '</div>' : '';
+}}
+async function poll() {{
+  const data = await (await fetch('/pipeline/status')).json();
+  if (data.running || data.done.length || data.error) paint(data);
+  else steps.forEach(li => {{ if (li.querySelector('.meta').textContent) {{ li.className = 'done';
+    li.querySelector('.dot').textContent = '✓'; }} }});
+  if (data.running) setTimeout(poll, 400);
+  else if (data.done.length === data.all.length && !window.seen) {{ window.seen = true;
+    document.getElementById('msg').innerHTML = '<div class="banner" style="background:var(--green-soft);color:var(--green)">'
+      + 'Done. <a href="/pipeline" style="text-decoration:underline">See the overview</a></div>'; }}
+}}
+poll();
+</script>"""
+    return page("Run", "run", body)
+
+
+# ---------- Tables ----------
+
+@app.get("/pipeline/tables")
+def tables():
+    conn = connect()
+    if conn is None:
+        return no_data("tables")
+    cards = ""
+    for name in TABLES:
+        count = conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
+        width = len(columns_of(conn, name))
+        label = "merged table" if name == "schools" else "cleaned table"
+        cards += (f"<a class='card tcard' href='/pipeline/table/{name}'><code>{name}</code>"
+                  f"<b class='num'>{count:,}</b><span class='meta'>rows · {width} columns · {label}</span></a>")
+    conn.close()
+    return page("Tables", "tables", header("Tables", "data/processed/schools.db") +
+                f"<div class='grid-cards'>{cards}</div>")
 
 
 @app.get("/pipeline/table/<name>")
 def table(name):
-    if name not in TABLES:                        # table names cannot be ? parameters: check them
-        return page("Not found", "<h1>Unknown table</h1><a class='btn' href='/pipeline'>Back</a>"), 404
-    try:
-        conn = sqlite3.connect(pipe.DB_PATH)
-        cursor = conn.execute(f"SELECT * FROM {name} LIMIT ?", (SAMPLE_ROWS,))
-        columns = [c[0] for c in cursor.description]
-        rows = cursor.fetchall()
-        count = conn.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0]
-        conn.close()
-    except sqlite3.Error:
-        return page("No database", "<h1>No database yet</h1><a class='btn' href='/pipeline'>Back</a>"), 404
-    body = (f"<div class='top'><div><h1><code style='font-size:26px'>{name}</code></h1>"
-            f"<p class='sub num'>{count:,} rows · {len(columns)} columns · first {len(rows)} rows</p></div>"
-            f"<div class='actions'><a class='btn' href='/pipeline'>← Back</a></div></div>"
-            f"<div style='margin-top:22px'>{data_table(columns, rows)}</div>")
-    return page(name, body)
+    if name not in TABLES:                       # table names cannot be ? parameters, so check them
+        return page("Not found", "tables", header("Unknown table") +
+                    "<p><a class='btn' href='/pipeline/tables'>← Tables</a></p>"), 404
+    conn = connect()
+    if conn is None:
+        return no_data("tables")
+    columns = columns_of(conn, name)
+    args = {"q": request.args.get("q", "").strip(), "sort": request.args.get("sort", "urn"),
+            "desc": request.args.get("desc", ""), "page": request.args.get("page", "1")}
+    sort = args["sort"] if args["sort"] in columns else "urn"      # only real column names
+    order = "DESC" if args["desc"] == "1" else "ASC"
+
+    where, values = "", []
+    if args["q"]:
+        text_columns = [c for c in ("schname", "town", "laname") if c in columns]
+        parts = [f"{c} LIKE ?" for c in text_columns]
+        values = [f"%{args['q']}%"] * len(text_columns)
+        if args["q"].isdigit():
+            parts.append("urn = ?")
+            values.append(int(args["q"]))
+        where = "WHERE " + " OR ".join(parts) if parts else "WHERE 0"
+
+    total = conn.execute(f"SELECT COUNT(*) FROM {name} {where}", values).fetchone()[0]
+    pages = max(1, -(-total // PAGE_SIZE))
+    current = min(max(int(args["page"]) if args["page"].isdigit() else 1, 1), pages)
+    rows = conn.execute(f'SELECT * FROM {name} {where} ORDER BY "{sort}" {order} LIMIT ? OFFSET ?',
+                        values + [PAGE_SIZE, (current - 1) * PAGE_SIZE]).fetchall()
+    conn.close()
+
+    path = f"/pipeline/table/{name}"
+    head = ""
+    for column in columns:
+        arrow = (" ↓" if order == "DESC" else " ↑") if column == sort else ""
+        flip = "" if (column == sort and order == "DESC") else ("1" if column == sort else "")
+        head += f"<th><a href='{escape(link_with(path, args, sort=column, desc=flip, page=1))}'>{escape(column)}{arrow}</a></th>"
+    body_rows = ""
+    for row in rows:
+        cells = ""
+        for column, value in zip(columns, row):
+            if column == "urn" and name == "schools":
+                cells += f"<td><a href='/pipeline/school/{value}'>{value}</a></td>"
+            else:
+                cells += cell(column, value)
+        body_rows += f"<tr>{cells}</tr>"
+    if not rows:
+        body_rows = f"<tr><td colspan='{len(columns)}' class='empty'>No rows match.</td></tr>"
+
+    previous = link_with(path, args, page=current - 1)
+    following = link_with(path, args, page=current + 1)
+    search = (f"<form method='get' action='{path}' class='actions'>"
+              f"<input class='text' name='q' value='{escape(args['q'])}' placeholder='Name, town or URN'>"
+              f"<input type='hidden' name='sort' value='{escape(sort)}'>"
+              f"<input type='hidden' name='desc' value='{escape(args['desc'])}'>"
+              f"<button class='btn'>Search</button></form>")
+    body = (header(f"<code style='font-size:24px'>{name}</code>",
+                   f"<span class='num'>{total:,} rows · {len(columns)} columns</span>", search) +
+            f"<div class='card' style='margin-top:22px'><div class='scroll'><table class='data'>"
+            f"<tr>{head}</tr>{body_rows}</table></div>"
+            f"<div class='pager'><a class='btn {'off' if current == 1 else ''}' href='{escape(previous)}'>← Previous</a>"
+            f"<span class='meta num'>Page {current:,} of {pages:,}</span>"
+            f"<a class='btn {'off' if current == pages else ''}' href='{escape(following)}'>Next →</a></div></div>")
+    return page(name, "tables", body)
 
 
-@app.get("/pipeline/school")
-def school():
-    urn = request.args.get("urn", "").strip()
-    back = "<a class='btn' href='/pipeline'>← Back</a>"
-    if not urn.isdigit():
-        return page("School", f"<h1>Enter a number</h1><p class='sub'>URN is a whole number.</p>{back}"), 400
-    try:
-        conn = sqlite3.connect(pipe.DB_PATH)
-        cursor = conn.execute("SELECT * FROM schools WHERE urn = ?", (int(urn),))
-        columns = [c[0] for c in cursor.description]
-        row = cursor.fetchone()
-        conn.close()
-    except sqlite3.Error:
-        return page("School", f"<h1>No database yet</h1>{back}"), 404
+# ---------- Schools ----------
+
+@app.get("/pipeline/schools")
+def schools():
+    q = request.args.get("q", "").strip()
+    if not q and request.args.get("urn", "").isdigit():          # old address of the first version
+        return redirect(f"/pipeline/school/{request.args['urn']}")
+    form = (f"<form method='get' action='/pipeline/schools' class='actions' style='margin-top:22px'>"
+            f"<input class='text' name='q' value='{escape(q)}' placeholder='School name, town or URN' autofocus>"
+            f"<button class='btn primary'>Search</button></form>")
+    if not q:
+        return page("Schools", "schools", header("Schools", "Search the merged table") + form)
+    conn = connect()
+    if conn is None:
+        return no_data("schools")
+    sql = ("SELECT urn, schname, town, schooltype, in_census, in_abs, in_ks4, in_pupdest FROM schools "
+           "WHERE schname LIKE ? OR town LIKE ? OR urn = ? ORDER BY schname LIMIT 50")
+    found = conn.execute(sql, (f"%{q}%", f"%{q}%", int(q) if q.isdigit() else -1)).fetchall()
+    conn.close()
+    results = ""
+    for urn, name, town, kind, *flags in found:
+        pills = "".join(f"<span class='pill {'ok' if on else 'no'}' style='margin-left:6px'>{src}</span>"
+                        for src, on in zip(["census", "abs", "ks4", "pupdest"], flags))
+        results += (f"<a class='result' href='/pipeline/school/{urn}'><div><b>{escape(str(name))}</b>"
+                    f"<span class='meta'>URN {urn} · {escape(str(town or ''))} · {escape(str(kind or ''))}</span></div>"
+                    f"<div>{pills}</div></a>")
+    if not results:
+        results = "<div class='empty'>No school found.</div>"
+    shown = f"{len(found)} result{'s' if len(found) != 1 else ''}" + (" (first 50)" if len(found) == 50 else "")
+    body = header("Schools", shown) + form + f"<div class='card' style='margin-top:18px'>{results}</div>"
+    return page("Schools", "schools", body)
+
+
+@app.get("/pipeline/school/<int:urn>")
+def school(urn):
+    conn = connect()
+    if conn is None:
+        return no_data("schools")
+    cursor = conn.execute("SELECT * FROM schools WHERE urn = ?", (urn,))
+    columns = [c[0] for c in cursor.description]
+    row = cursor.fetchone()
+    source_columns = {src: columns_of(conn, src) for src in SOURCES}
+    conn.close()
+    back = "<a class='btn' href='javascript:history.back()'>← Back</a>"
     if row is None:
-        return page("School", f"<h1>URN {escape(urn)} not found</h1>"
-                    f"<p class='sub'>Not in school_information.</p>{back}"), 404
+        return page("School", "schools", header(f"URN {urn} not found", "Not in school_information.", back)), 404
 
     school_row = dict(zip(columns, row))
-    flags = "".join(
-        f"<span class='pill {'ok' if school_row[c] else 'removed'}' style='margin-right:6px'>"
-        f"{c[3:]}: {'yes' if school_row[c] else 'no'}</span>"
-        for c in columns if c.startswith("in_"))
-    shown = [c for c in columns if school_row[c] is not None]
-    body = (f"<div class='top'><div><h1>{escape(str(school_row.get('schname', '')))}</h1>"
-            f"<p class='sub'>URN {escape(urn)} · {escape(str(school_row.get('town') or ''))}</p>"
-            f"<div style='margin-top:6px'>{flags}</div></div><div class='actions'>{back}</div></div>"
-            f"<div class='wide' style='margin-top:22px'>{data_table(['column', 'value'], [(c, school_row[c]) for c in shown])}</div>")
-    return page(f"URN {urn}", body)
+    used = {"urn"} | {c for c in columns if c.startswith("in_")}
+    sections = ""
+    for src in SOURCES:
+        own = [c for c in source_columns[src] if c in columns and c not in used
+               and (src == "school_info" or c not in ID_COLUMNS)]
+        used |= set(own)
+        has_data = src == "school_info" or school_row.get(f"in_{src}")
+        tag = "<span class='pill ok'>data</span>" if has_data else "<span class='pill no'>no row</span>"
+        if has_data:
+            fields = "".join(f"<div class='field'><span>{escape(c)}</span>"
+                             f"<b>{'–' if school_row[c] is None else escape(str(school_row[c]))}</b></div>"
+                             for c in own)
+            content = f"<div class='fields'>{fields}</div>"
+        else:
+            content = f"<div class='empty' style='padding:20px'>This school has no row in <code>{src}</code>.</div>"
+        sections += (f"<div class='card section'><h3><a href='/pipeline/table/{src}?q={urn}'><code>{src}</code></a>"
+                     f"{tag}</h3>{content}</div>")
+    subtitle = " · ".join(escape(str(school_row.get(c) or "")) for c in ("town", "schooltype", "schstatus"))
+    body = header(escape(str(school_row.get("schname", ""))), f"URN {urn} · {subtitle}", back) + sections
+    return page(str(school_row.get("schname", "School")), "schools", body)
 
+
+# ---------- Checks ----------
+
+@app.get("/pipeline/checks")
+def checks():
+    report = load_report()
+    if report is None:
+        return no_data("checks")
+    items = "".join(f"<div class='card check'><b>✓</b><span>{escape(c)}</span></div>" for c in report["checks"])
+    notes = "".join(f"<li class='done'><span class='dot'>✓</span><span>{escape(s['step'])}</span>"
+                    f"<span class='meta'>{escape(s.get('note', ''))}</span><span class='meta num'>{s['seconds']}s</span></li>"
+                    for s in report["steps"])
+    body = (header("Checks", f"{len(report['checks'])} assert checks passed in the last run") +
+            values_banner(report) +
+            f"<div class='checks' style='margin-top:22px'>{items}</div>"
+            f"<h2>Steps</h2><div class='card'><ul class='steps'>{notes}</ul></div>")
+    return page("Checks", "checks", body)
+
+
+# ---------- files ----------
 
 @app.get("/pipeline/download/<filename>")
 def download(filename):
     if filename not in DOWNLOADS:
         return "Unknown file", 404
-    return send_from_directory(os.path.abspath(OUT), filename, as_attachment=True)   # relative to where it runs
+    return send_from_directory(os.path.abspath(pipe.OUT), filename, as_attachment=True)
 
 
 @app.get("/pipeline.json")
@@ -317,6 +421,11 @@ def pipeline_json():
     if report is None:
         return {"error": "no report yet"}, 404
     return report
+
+
+@app.get("/")
+def home():
+    return redirect("/pipeline")
 
 
 if __name__ == "__main__":

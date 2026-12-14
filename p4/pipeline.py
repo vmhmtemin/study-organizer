@@ -43,6 +43,18 @@ STEPS = [   # table name, cleaning function, raw file
 ]
 
 
+STEP_NAMES = [f"clean {name}" for name, _, _ in STEPS] + [
+    "clean ks4 values", "merge on urn", "save to SQLite"]
+_progress = None          # optional function(step) called after every step (used by the web page)
+
+
+def add_step(report, step):
+    """Records one finished step in the report and tells the web page, if it is listening."""
+    report["steps"].append(step)
+    if _progress is not None:
+        _progress(step)
+
+
 def raw_rows(path):
     """Data rows in the raw file (header not counted), to compare with the cleaned table."""
     with open(path, encoding="utf-8-sig") as file:
@@ -85,10 +97,10 @@ def clean_all(report):
         start = time.perf_counter()
         table = clean(path)
         rows_in = raw_rows(path)
-        report["steps"].append({"step": f"clean {name}", "table": name, "file": filename,
-                                "function": clean.__name__, "rows_in": rows_in,
-                                "rows_out": len(table), "columns": table.shape[1],
-                                "seconds": round(time.perf_counter() - start, 2)})
+        add_step(report, {"step": f"clean {name}", "table": name, "file": filename,
+                          "function": clean.__name__, "rows_in": rows_in,
+                          "rows_out": len(table), "columns": table.shape[1],
+                          "seconds": round(time.perf_counter() - start, 2)})
         tables[name] = table
 
     start = time.perf_counter()
@@ -106,9 +118,9 @@ def clean_all(report):
             note = f"failed: {type(error).__name__} in clean_ks4_values(), ks4 values stay as text"
     report["ks4_values"] = status
     tables["ks4"] = numeric_measures(tables["ks4"])
-    report["steps"].append({"step": "clean ks4 values", "rows_in": len(tables["ks4"]),
-                            "rows_out": len(tables["ks4"]), "columns": tables["ks4"].shape[1],
-                            "seconds": round(time.perf_counter() - start, 2), "note": note})
+    add_step(report, {"step": "clean ks4 values", "rows_in": len(tables["ks4"]),
+                      "rows_out": len(tables["ks4"]), "columns": tables["ks4"].shape[1],
+                      "seconds": round(time.perf_counter() - start, 2), "note": note})
     return tables
 
 
@@ -138,13 +150,16 @@ def save_to_sqlite(tables, merged, report):
     finally:
         conn.close()
 
-    report["steps"].append({"step": "save to SQLite", "rows_in": len(merged),
-                            "rows_out": len(merged), "columns": merged.shape[1],
-                            "seconds": round(time.perf_counter() - start, 2),
-                            "note": f"{len(tables) + 1} tables in {DB_PATH}"})
+    add_step(report, {"step": "save to SQLite", "rows_in": len(merged),
+                      "rows_out": len(merged), "columns": merged.shape[1],
+                      "seconds": round(time.perf_counter() - start, 2),
+                      "note": f"{len(tables) + 1} tables in {DB_PATH}"})
 
 
-def run():
+def run(progress=None):
+    """Runs every step. progress: optional function(step) called after each step."""
+    global _progress
+    _progress = progress
     report = {"started": time.strftime("%Y-%m-%d %H:%M:%S"), "steps": [], "checks": []}
     os.makedirs(OUT, exist_ok=True)
 
@@ -154,10 +169,10 @@ def run():
 
     start = time.perf_counter()
     merged, coverage = merge_schools(merge_input)
-    report["steps"].append({"step": "merge on urn", "rows_in": len(tables["school_info"]),
-                            "rows_out": len(merged), "columns": merged.shape[1],
-                            "seconds": round(time.perf_counter() - start, 2),
-                            "note": "how='left', validate='one_to_one', indicator"})
+    add_step(report, {"step": "merge on urn", "rows_in": len(tables["school_info"]),
+                      "rows_out": len(merged), "columns": merged.shape[1],
+                      "seconds": round(time.perf_counter() - start, 2),
+                      "note": "how='left', validate='one_to_one', indicator"})
     # Which kinds of schools did not match? (census has a schooltype column)
     base_urns = tables["school_info"]["urn"]
     for row in coverage:

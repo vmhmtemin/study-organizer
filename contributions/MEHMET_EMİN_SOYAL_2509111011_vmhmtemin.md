@@ -111,14 +111,14 @@ Added the Week 10 class topics on top of the database application, so the same b
 ### My files
 - `p4/merge_tables.py` (new file): joins the five cleaned tables on URN
 - `p4/pipeline.py` (new file): runs every cleaning step, the merge and the SQLite export in order
-- `p4/pipeline_page.py` (new file, bonus): Flask page that shows the last pipeline run
+- `p4/pipeline_page.py`, `p4/pipeline_ui.py` (new files, bonus): web interface for the pipeline and the data
 - `p4/PIPELINE_REPORT_mehmet.md`: merge decisions and coverage
 - `requirements.txt` (`pandas`, `pyarrow`), `.gitignore` (`data/`, `.venv/`)
 
 ### My functions
 - `merge_tables.py`: `merge_schools`
-- `pipeline.py`: `raw_rows`, `clean_all`, `save_to_sqlite`, `run`
-- `pipeline_page.py`: `flow`, `coverage`, `data_table`, `pipeline`, `run_again`, `table`, `school`, `download`, `pipeline_json`
+- `pipeline.py`: `add_step`, `raw_rows`, `run_ks4_values`, `numeric_measures`, `clean_all`, `save_to_sqlite`, `run`
+- `pipeline_page.py`: `overview`, `run_page`, `start_run`, `run_status`, `tables`, `table`, `schools`, `school`, `checks`, `download`; `pipeline_ui.py`: `layout`, `header`, `link_with`, `cell`
 
 ### Merge
 Joined `school_information` (the base: every school once) with census, absence, KS4 and destinations into one table of 25,547 schools.
@@ -141,11 +141,12 @@ Joined `school_information` (the base: every school once) with census, absence, 
 * After saving, the pipeline reads the database back: SQL row counts and `INNER JOIN` counts must equal the pandas numbers.
 * Each step writes rows in, rows out and time to `pipeline_report.json`.
 
-### Bonus: Pipeline Page
-* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline` shows the pipeline as a flow (raw CSV → cleaned → merge → SQLite), the merge coverage of every table with the reason for unmatched rows, and the checks.
-* **Run again** (`POST /pipeline/run`) runs the pipeline from the browser; clicking a step opens that SQLite table (`/pipeline/table/<name>`, first 20 rows).
-* **Find a school** looks up one URN in the merged table with `SELECT ... WHERE urn = ?` and shows which tables have data for it.
-* Download buttons for `schools.csv` and the report; only known table and file names are accepted (404 otherwise).
+### Bonus: Web Interface
+* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline`: a Flask app with a side menu (Overview, Run, Tables, Schools, Checks); `pipeline_ui.py` holds the layout and the styles.
+* **Run:** starts the pipeline in a background thread (`threading`) and shows every step finishing live; a lock allows only one run at a time.
+* **Tables:** pages, sorts and searches every SQLite table (`LIMIT ? OFFSET ?`, `ORDER BY`, `LIKE ?`).
+* **Schools:** finds a school by name, town or URN and shows its profile grouped by source table.
+* The database is opened read-only; only known table and column names are accepted, all values are `?` parameters.
 
 ### How I tested it
 - `python p4/merge_tables.py`: three small tables; the URN outside the base is counted, a repeated URN is refused by `validate`.

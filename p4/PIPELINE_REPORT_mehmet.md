@@ -5,15 +5,16 @@ python p4/pipeline.py          # clean -> merge -> SQLite -> report
 python p4/pipeline_page.py     # bonus: http://127.0.0.1:5001/pipeline
 ```
 
-### Bonus: pipeline page
-| Button / link | What it does |
+### Bonus: web interface (`pipeline_page.py`, `pipeline_ui.py`)
+| Page | What it does |
 |---|---|
-| **Run again** | `POST /pipeline/run` runs the whole pipeline and shows the new report |
-| A cleaned step, the merge box or a table name | `/pipeline/table/<name>`: row and column count and the first 20 rows, read from SQLite |
-| **Find a school** | `/pipeline/school?urn=...`: one school from the merged table and which tables have data for it (`SELECT ... WHERE urn = ?`) |
-| **schools.csv**, **Report JSON** | download the merged table or the report |
+| **Overview** `/pipeline` | Numbers, the pipeline as a flow (raw CSV → cleaned → merge → SQLite; every box opens its table), merge coverage with the reason for unmatched rows |
+| **Run** `/pipeline/run` | **Run pipeline** starts `pipeline.run()` in the background; every step turns green as it finishes (`/pipeline/status`) |
+| **Tables** `/pipeline/tables` | The six SQLite tables; one table: 25 rows per page, click a header to sort, search by name, town or URN |
+| **Schools** `/pipeline/schools` | Search the merged table; a school profile groups its columns by source table and shows which tables have no row for it |
+| **Checks** `/pipeline/checks` | Every `assert` check and the note of every step |
 
-Only the six known table names and two known files are accepted; anything else returns 404.
+The pages open the database read-only (`mode=ro`). Values go into SQL as `?` parameters; table and column names cannot, so they are only accepted from the known list.
 
 ### Pipeline steps (2023/24 data)
 
