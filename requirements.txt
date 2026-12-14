@@ -2,3 +2,5 @@ requests
 beautifulsoup4
 apscheduler<4
 flask
+pandas
+pyarrow
