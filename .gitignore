@@ -8,3 +8,5 @@ reminded.txt
 monitor_state.json
 monitor_log.json
 report.txt
+data/
+.venv/
