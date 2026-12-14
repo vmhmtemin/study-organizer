@@ -8,31 +8,33 @@ def clean_ks4_values(df):
 
     df = df.copy()
 
-    special_codes = ["NP", "NE", "NA", "SUPP", "LOWCOV"]
+    # Step 1: Replace special missing-value codes
+    special_codes = ["NP", "NE", "SUPP", "LOWCOV"]
 
     df = df.replace(special_codes, np.nan)
 
-    percentage_pattern = r"^\s*(-?\d+(?:\.\d+)?)%\s*$"
+    # Step 2: Detect percentage values in all columns
+    percentage_pattern = r"^\s*-?\d+(?:\.\d+)?%\s*$"
 
-    df = df.replace(
-        percentage_pattern,
-        r"\1",
-        regex=True
+    percentage_mask = df.apply(
+        lambda col: col.str.fullmatch(
+            percentage_pattern,
+            na=False
+        )
     )
 
-    numeric_df = df.apply(
-        pd.to_numeric,
-        errors="coerce"
+    percentage_columns = percentage_mask.any()
+
+    # Step 3: Remove percentage signs
+    columns_to_convert = percentage_columns[
+        percentage_columns
+    ].index
+
+    df[columns_to_convert] = (
+        df[columns_to_convert]
+        .replace(r"%", "", regex=True)
+        .apply(pd.to_numeric, errors="coerce")
     )
-
-    valid_columns = (
-        numeric_df.notna().sum()
-        == df.notna().sum()
-    )
-
-    columns_to_convert = valid_columns[valid_columns].index
-
-    df[columns_to_convert] = numeric_df[columns_to_convert]
 
     return df
 
@@ -55,17 +57,23 @@ if __name__ == "__main__":
 
     print("Cleaned shape:", cleaned_df.shape)
 
-    special_codes = ["NP", "NE", "NA", "SUPP", "LOWCOV"]
+    special_codes = ["NP", "NE", "SUPP", "LOWCOV"]
 
-    print("Remaining special codes:")
-    print(cleaned_df.isin(special_codes).sum().sum())
+    remaining_codes = (
+        cleaned_df.isin(special_codes).sum().sum()
+    )
 
-    print("Remaining percentage values:")
-    print(
+    print("Remaining special codes:", remaining_codes)
+
+    remaining_percentages = (
         cleaned_df.select_dtypes(include="string")
-        .apply(lambda col: col.str.contains("%", na=False))
+        .apply(
+            lambda col: col.str.contains("%", na=False)
+        )
         .sum().sum()
     )
+
+    print("Remaining percentage values:", remaining_percentages)
 
     os.makedirs("data/processed", exist_ok=True)
 
@@ -75,4 +83,5 @@ if __name__ == "__main__":
     )
 
     print("Cleaned file saved successfully!")
+
 
