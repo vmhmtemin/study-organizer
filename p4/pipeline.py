@@ -55,7 +55,8 @@ def clean_all(report):
         start = time.perf_counter()
         table = clean(path)
         rows_in = raw_rows(path)
-        report["steps"].append({"step": f"clean {name}", "rows_in": rows_in,
+        report["steps"].append({"step": f"clean {name}", "table": name, "file": filename,
+                                "function": clean.__name__, "rows_in": rows_in,
                                 "rows_out": len(table), "columns": table.shape[1],
                                 "seconds": round(time.perf_counter() - start, 2)})
         tables[name] = table
@@ -118,6 +119,13 @@ def run():
                             "rows_out": len(merged), "columns": merged.shape[1],
                             "seconds": round(time.perf_counter() - start, 2),
                             "note": "how='left', validate='one_to_one', indicator"})
+    # Which kinds of schools did not match? (census has a schooltype column)
+    base_urns = tables["school_info"]["urn"]
+    for row in coverage:
+        table = tables[row["table"]]
+        unmatched = table[~table["urn"].isin(base_urns)]
+        if "schooltype" in unmatched.columns and len(unmatched) > 0:
+            row["unmatched_types"] = unmatched["schooltype"].value_counts().to_dict()
     report["coverage"] = coverage
 
     save_to_sqlite(tables, merged, report)
@@ -134,6 +142,8 @@ def run():
         "SQLite: INNER JOIN counts equal the pandas merge",
     ]
     report["result"] = {"schools": len(merged), "columns": merged.shape[1],
+                        "sqlite_tables": len(tables) + 1,
+                        "ks4_values": clean_ks4_values is not None,
                         "with_ks4_results": int((merged["no_results"] == False).sum()),
                         "ks4_without_results": int((merged["no_results"] == True).sum())}
 

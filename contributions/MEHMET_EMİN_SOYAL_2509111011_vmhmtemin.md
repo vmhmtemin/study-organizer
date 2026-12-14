@@ -118,7 +118,7 @@ Added the Week 10 class topics on top of the database application, so the same b
 ### My functions
 - `merge_tables.py`: `merge_schools`
 - `pipeline.py`: `raw_rows`, `clean_all`, `save_to_sqlite`, `run`
-- `pipeline_page.py`: `load_report`, `steps_table`, `coverage_table`, `pipeline` (`/pipeline`), `pipeline_json` (`/pipeline.json`)
+- `pipeline_page.py`: `flow`, `coverage`, `data_table`, `pipeline`, `run_again`, `table`, `school`, `download`, `pipeline_json`
 
 ### Merge
 Joined `school_information` (the base: every school once) with census, absence, KS4 and destinations into one table of 25,547 schools.
@@ -142,12 +142,14 @@ Joined `school_information` (the base: every school once) with census, absence, 
 * Each step writes rows in, rows out and time to `pipeline_report.json`.
 
 ### Bonus: Pipeline Page
-* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline` shows the steps, the merge coverage of every table and the checks; `/pipeline.json` gives the same report as JSON.
-* The page only reads the report, so opening it never changes data.
+* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline` shows the pipeline as a flow (raw CSV → cleaned → merge → SQLite), the merge coverage of every table with the reason for unmatched rows, and the checks.
+* **Run again** (`POST /pipeline/run`) runs the pipeline from the browser; clicking a step opens that SQLite table (`/pipeline/table/<name>`, first 20 rows).
+* **Find a school** looks up one URN in the merged table with `SELECT ... WHERE urn = ?` and shows which tables have data for it.
+* Download buttons for `schools.csv` and the report; only known table and file names are accepted (404 otherwise).
 
 ### How I tested it
 - `python p4/merge_tables.py`: three small tables; the URN outside the base is counted, a repeated URN is refused by `validate`.
 - Ran every cleaning function on the raw 2023/24 files: all URNs unique and integer.
 - `python p4/pipeline.py` on the raw files: 25,547 schools in, 25,547 out, 131 columns; all `assert` checks pass.
 - SQLite: 6 tables; inserting a school with an existing URN → `UNIQUE constraint failed`.
-- `python p4/pipeline_page.py` → `/pipeline` and `/pipeline.json` answer 200; without a report → 404 with the command to run.
+- `python p4/pipeline_page.py`: every route answers 200; unknown table (`users`, `x;drop`) and file names → 404; URN `abc` → 400; unknown URN → 404; **Run again** without a report creates it.

@@ -5,6 +5,16 @@ python p4/pipeline.py          # clean -> merge -> SQLite -> report
 python p4/pipeline_page.py     # bonus: http://127.0.0.1:5001/pipeline
 ```
 
+### Bonus: pipeline page
+| Button / link | What it does |
+|---|---|
+| **Run again** | `POST /pipeline/run` runs the whole pipeline and shows the new report |
+| A cleaned step, the merge box or a table name | `/pipeline/table/<name>`: row and column count and the first 20 rows, read from SQLite |
+| **Find a school** | `/pipeline/school?urn=...`: one school from the merged table and which tables have data for it (`SELECT ... WHERE urn = ?`) |
+| **schools.csv**, **Report JSON** | download the merged table or the report |
+
+Only the six known table names and two known files are accepted; anything else returns 404.
+
 ### Pipeline steps (2023/24 data)
 
 | Step | Rows in | Rows out | Note |
