@@ -110,3 +110,71 @@ Contributed to preparing the project's README documentation, including project i
 
 - **Week 9:** SQLite, keys, JOIN, and transactions.
 - **Week 10:** Repository Pattern, business rules, and Flask routes.
+
+
+# Project 4 – Data Cleaning and Dashboard
+
+## My files
+
+- `p4/clean_school_info.py`: Cleans the England School Information dataset.
+- `p4/clean_abs.py`: Cleans the England Absence dataset.
+- `p4/dashboard/app.py`: Flask dashboard for interactive data visualization.
+- `p4/CLEANING_REPORT_pelin.md`: Documents my cleaning decisions, data quality checks and findings.
+
+## My functions
+
+- `clean_school_info.py`: `clean_school_info()`
+- `clean_abs.py`: `clean_abs()`
+- `dashboard/app.py`: `load_data()`, `story_chart()`, `dashboard()`
+
+## School Information
+
+### Key Features
+
+- **Total rows:** 25,547 schools retained.
+- **Data types:** Standardized column names and data types.
+- **Missing values:** Identified and handled empty and missing values.
+- **URN:** Converted URN values to integers to ensure consistency when merging datasets.
+- **School status:** Examined school status values and distinguished genuine closures from academy conversions and planned closures.
+- **Validation:** Checked data consistency and documented unusual values and data quality decisions.
+
+## Absence (ABS)
+
+### Key Features
+
+- **Total rows:** 21,318 records retained.
+- **URN:** Standardized URN identifiers for compatibility with the School Information dataset.
+- **Percentage values:** Converted absence percentage values into numeric format.
+- **Missing values:** Handled missing and inconsistent values.
+- **Validation:** Checked URN uniqueness and percentage ranges.
+- **Output:** Saved the cleaned dataset as `abs_cleaned.csv`.
+
+## Flask Dashboard
+
+### Key Features
+
+- **KPI Cards:** Displays total schools, open schools, genuine closures and average absence rate.
+- **School Status Chart:** Visualizes school status categories.
+- **Absence Distribution:** Displays the distribution of school absence rates.
+- **Local Authority Filter:** Allows users to filter schools by Local Authority.
+- **Reset Option:** Allows users to return to the full dataset.
+- **School Records:** Displays school URNs, names, Local Authorities and status information.
+- **Attendance and KS4 Outcomes:** Includes a hexbin visualization to explore the relationship between absence rates and Attainment 8 scores.
+
+## Concepts Used
+
+- **Pandas:** `read_csv()`, `to_numeric()`, `dropna()`, `replace()`, `astype()`, filtering and data validation.
+- **Data Cleaning:** Missing values, inconsistent values, data type conversion and duplicate checks.
+- **Flask:** Routes, request handling and `render_template_string()`.
+- **Data Visualization:** Chart.js and Matplotlib.
+- **SQLite:** Database integration for dashboard data access.
+
+## How I tested it
+
+- Ran both cleaning functions on the raw datasets.
+- Verified the cleaned School Information dataset: 25,547 rows × 25 columns.
+- Verified the cleaned ABS dataset: 21,318 rows × 5 columns.
+- Checked that both cleaned CSV files were saved in `data/processed/`.
+- Started the Flask application locally and tested the dashboard in the browser.
+- Tested the Local Authority filter and Reset option.
+- Checked KPI values and school status visualizations.
