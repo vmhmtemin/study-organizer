@@ -109,48 +109,53 @@ Added the Week 10 class topics on top of the database application, so the same b
 ## Project 4 – Data Cleaning and Pipeline
 
 ### My files
-- `p4/merge_tables.py` (new file): joins the five cleaned tables on URN
-- `p4/pipeline.py` (new file): runs every cleaning step, the merge and the SQLite export in order
+- `p4/merge_tables.py` (new file): joins the five cleaned tables on `urn`
+- `p4/pipeline.py` (new file): runs all cleaning steps, the merge and the SQLite export with one command
 - `p4/pipeline_page.py`, `p4/pipeline_ui.py` (new files, bonus): web interface for the pipeline and the data
-- `p4/PIPELINE_REPORT_mehmet.md`: merge decisions and coverage
-- `requirements.txt` (`pandas`, `pyarrow`), `.gitignore` (`data/`, `.venv/`)
+- `p4/PIPELINE_REPORT_mehmet.md` and section 7 of `p4/CLEANING_REPORT.md`: my decisions, coverage and checks
+- `requirements.txt` (`pandas`, `pyarrow`, `matplotlib`), `.gitignore` (`data/`, `.venv/`), the Project 4 part of `README.md`
 
 ### My functions
 - `merge_tables.py`: `merge_schools`
 - `pipeline.py`: `add_step`, `raw_rows`, `clean_all`, `save_to_sqlite`, `run`
-- `pipeline_page.py`: `overview`, `run_page`, `start_run`, `run_status`, `tables`, `table`, `schools`, `school`, `checks`, `download`; `pipeline_ui.py`: `layout`, `header`, `link_with`, `cell`
+- `pipeline_page.py`: `overview`, `run_page`, `start_run`, `run_status`, `tables`, `table`, `schools`, `school`, `checks`, `download`
+- `pipeline_ui.py`: `layout`, `header`, `link_with`, `cell`
 
 ### Merge
-Joined `school_information` (the base: every school once) with census, absence, KS4 and destinations into one table of 25,547 schools.
-
 **Key Features**
-* **Left join on URN:** `how="left"` keeps every school; a table without a row for a school gives NaN, never a lost school.
-* **`validate="one_to_one"`:** a repeated URN raises `MergeError` instead of copying rows.
-* **`indicator`:** turned into `in_census`, `in_abs`, `in_ks4`, `in_pupdest`, so "no data" is never read as 0.
-* **Coverage check:** 716 census rows and 2 absence rows are not in `school_information`. I found the reason: it does not list nurseries (381) or alternative provision schools (333).
-* **`no_results`:** keeps three states after the merge: KS4 school with results, KS4 school without results, not a KS4 school.
-
-**Concepts Used**
-* **pandas:** `merge(on, how, validate, indicator)`, `isin()`, `eq()`, `drop()`, `pop()`
-* **`assert`:** row counts, unique URNs, column clashes, subset checks
-* **Dictionaries:** the tables as `{name: DataFrame}`, coverage rows as dictionaries
+* **Base table:** `school_information` lists every school once (25,547), so the other four tables are joined to it with `how="left"`; no school is lost because one file has no row for it.
+* **`validate="one_to_one"`:** a repeated URN on either side raises `MergeError` instead of copying rows.
+* **`indicator`:** turned into `in_census`, `in_abs`, `in_ks4`, `in_pupdest` (True/False), so "no data" is never read as 0.
+* **Coverage found in the data:** 716 census rows and 2 absence rows are not in `school_information`. The reason: that file does not list nurseries (381) or alternative provision schools (333). They stay in their own SQLite tables.
+* **Name clashes:** identity columns (`schname`, `town`, `la`, …) are kept only from the base, so pandas never makes `schname_x` / `schname_y`.
+* **KS4:** 5 measures (`tpup`, `att8scr`, `p8mea`, `ptl2basics_94`, `ptfsm6cla1a`) join the merged table; `no_results` keeps three states (with results 5,590 / without results 119 / not a KS4 school).
 
 ### SQLite and Pipeline
-* `pipeline.py` runs the five cleaning functions, Efe's KS4 values step (when `clean_ks4_values.py` is in `p4/`), the merge and the export in one command.
-* Every cleaned table and the merged table go into one SQLite file with `to_sql()`; a `UNIQUE INDEX` on `urn` lets the database itself refuse a repeated school.
-* After saving, the pipeline reads the database back: SQL row counts and `INNER JOIN` counts must equal the pandas numbers.
-* Each step writes rows in, rows out and time to `pipeline_report.json`.
+**Key Features**
+* **One command:** `python p4/pipeline.py` runs the 6 cleaning functions in order (Esma's `clean_ks4_rows` → Efe's `clean_ks4_values`), the merge and the export.
+* **Integration:** found and reported that the KS4 values step did not work on the cleaned rows (`urn` is int, `no_results` is True/False); after Efe's fix it is called directly. If a step ever fails, the pipeline reports it instead of stopping.
+* **SQLite:** every cleaned table and the merged `schools` table (25,547 × 131) in one file with `to_sql()`; a `UNIQUE INDEX` on `urn` lets the database refuse a repeated school.
+* **Read back:** row counts and `INNER JOIN` counts in SQL must equal the pandas numbers.
+* **Report:** rows in, rows out and time of every step in `pipeline_report.json`.
+
+**Concepts Used**
+* **pandas:** `merge(on, how, validate, indicator)`, `isin()`, `eq()`, `drop()`, `pop()`, `to_sql()`, `read_csv(usecols=)`
+* **SQLite:** `CREATE UNIQUE INDEX`, `SELECT COUNT(*)`, `INNER JOIN`, `?` parameters
+* **`assert`:** row counts, unique URNs, column clashes, subset checks, SQL vs pandas
+* **Class Topics:** Week 9 (SQLite), Week 12 (merge, `validate`, `indicator`, asserts)
 
 ### Bonus: Web Interface
-* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline`: a Flask app with a side menu (Overview, Run, Tables, Schools, Checks); `pipeline_ui.py` holds the layout and the styles.
-* **Run:** starts the pipeline in a background thread (`threading`) and shows every step finishing live; a lock allows only one run at a time.
+* `python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline`: a Flask app with a side menu.
+* **Overview:** the pipeline as a flow (raw CSV → cleaned → merge → SQLite) and the merge coverage of every table.
+* **Run:** starts the pipeline in a background thread; every step turns green as it finishes. A lock allows one run at a time.
 * **Tables:** pages, sorts and searches every SQLite table (`LIMIT ? OFFSET ?`, `ORDER BY`, `LIKE ?`).
-* **Schools:** finds a school by name, town or URN and shows its profile grouped by source table.
-* The database is opened read-only; only known table and column names are accepted, all values are `?` parameters.
+* **Schools:** finds a school by name, town or URN; its profile is grouped by source table.
+* **Safety:** the database is opened read-only; only known table and column names are accepted; values are `?` parameters.
 
 ### How I tested it
 - `python p4/merge_tables.py`: three small tables; the URN outside the base is counted, a repeated URN is refused by `validate`.
-- Ran every cleaning function on the raw 2023/24 files: all URNs unique and integer.
-- `python p4/pipeline.py` on the raw files: 25,547 schools in, 25,547 out, 131 columns; all `assert` checks pass.
+- `python p4/pipeline.py` on the raw 2023/24 files, on pandas 2.3 and 3.x: 25,547 schools, 131 columns, every `assert` passes.
+- KS4 values: 789,623 codes → NaN, 362,958 percentages → numbers; the merged averages (Attainment 8 39.51, Progress 8 −0.195) are the same as with my own conversion before.
 - SQLite: 6 tables; inserting a school with an existing URN → `UNIQUE constraint failed`.
-- `python p4/pipeline_page.py`: every route answers 200; unknown table (`users`, `x;drop`) and file names → 404; URN `abc` → 400; unknown URN → 404; **Run again** without a report creates it.
+- Web interface: every page answers 200; unknown table names (`users`, `x;drop`) → 404; URN `abc` → 400; a run from the browser rebuilds the database.
+- Pelin's dashboard runs on the database the pipeline writes.

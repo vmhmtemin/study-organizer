@@ -25,7 +25,7 @@ The pages open the database read-only (`mode=ro`). Values go into SQL as `?` par
 | clean abs | 21,321 | 21,318 | 3 NAT rows removed |
 | clean ks4 | 5,864 | 5,709 | LA/NAT rows removed; 119 schools without results |
 | clean pupdest | 4,134 | 3,983 | LA/NAT rows removed |
-| clean ks4 values | 5,709 | 5,709 | runs Efe's `clean_ks4_values()` when `p4/clean_ks4_values.py` exists |
+| clean ks4 values | 5,709 | 5,709 | Efe's `clean_ks4_values()`: 789,623 codes → NaN, 362,958 percentages → numbers |
 | merge on urn | 25,547 | 25,547 | 131 columns |
 | save to SQLite | 25,547 | 25,547 | 6 tables in `data/processed/schools.db` |
 

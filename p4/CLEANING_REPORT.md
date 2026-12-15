@@ -10,7 +10,7 @@ joined on the school ID `urn`. Code: `p4/`. Raw files: `data/`. Output: `data/pr
 ```bash
 python p4/pipeline.py             # clean -> merge -> SQLite -> report
 python p4/dashboard/app.py        # web dashboard
-python p4/pipeline_page.py        # bonus: pipeline page
+python p4/pipeline_page.py        # bonus: pipeline web interface
 python p4/parquet_write.py        # bonus: Parquet (then parquet_read.py)
 ```
 
@@ -171,7 +171,7 @@ Tested with pandas 2.2 and 3.0, alone and inside `pipeline.py` (the values reach
 | clean abs | 21,321 | 21,318 | 3 NAT rows removed |
 | clean ks4 | 5,864 | 5,709 | LA/NAT rows removed; 119 schools without results |
 | clean pupdest | 4,134 | 3,983 | LA/NAT rows removed |
-| clean ks4 values | 5,709 | 5,709 | runs Efe's `clean_ks4_values()` when `p4/clean_ks4_values.py` exists |
+| clean ks4 values | 5,709 | 5,709 | Efe's `clean_ks4_values()`: 789,623 codes → NaN, 362,958 percentages → numbers |
 | merge on urn | 25,547 | 25,547 | 131 columns |
 | save to SQLite | 25,547 | 25,547 | 6 tables in `data/processed/schools.db` |
 
@@ -217,16 +217,19 @@ The 718 unmatched rows are a difference in scope between the files, not an error
 
 ## 8. Bonuses
 
-### Pipeline web page — Mehmet
+### Pipeline web interface — Mehmet
 
-| Button / link | What it does |
+`python p4/pipeline_page.py` → `http://127.0.0.1:5001/pipeline`
+
+| Page | What it does |
 |---|---|
-| **Run again** | `POST /pipeline/run` runs the whole pipeline and shows the new report |
-| A cleaned step, the merge box or a table name | `/pipeline/table/<name>`: row and column count and the first 20 rows, read from SQLite |
-| **Find a school** | `/pipeline/school?urn=...`: one school from the merged table and which tables have data for it (`SELECT ... WHERE urn = ?`) |
-| **schools.csv**, **Report JSON** | download the merged table or the report |
+| **Overview** | The pipeline as a flow (raw CSV → cleaned → merge → SQLite; every box opens its table) and the merge coverage of every table |
+| **Run** | Runs `pipeline.run()` in the background; every step turns green as it finishes |
+| **Tables** | The six SQLite tables: 25 rows per page, click a header to sort, search by name, town or URN |
+| **Schools** | Search the merged table; a school profile groups its columns by source table and shows which tables have no row for it |
+| **Checks** | Every `assert` check and the note of every step |
 
-Only the six known table names and two known files are accepted; anything else returns 404.
+The database is opened read-only. Values go into SQL as `?` parameters; table and column names are only accepted from the known list (anything else: 404).
 
 ### Parquet — Buse
 

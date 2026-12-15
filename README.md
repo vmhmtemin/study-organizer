@@ -88,6 +88,7 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 * Web framework (Flask)
 * Desktop GUI (tkinter)
 * Abstract classes (`abc`), strategy functions and duck typing
+* Data cleaning and merging (pandas), Parquet (pyarrow), charts (matplotlib) – Project 4
 
 ## Project Structure
 
@@ -104,6 +105,7 @@ Its Web Monitoring feature processes academic announcements, detects deadline ch
 | `notify.py`       | Notification channels: abstract `Notice` class, `TerminalNotice` and `NtfyNotice`                   |
 | `app.py`          | Flask web interface for task decisions, courses and nearest deadlines                               |
 | `gui.py`          | tkinter desktop window: click a task to see its decision                                            |
+| `p4/`             | Project 4: school data cleaning, merge, SQLite, dashboard and pipeline interface (see below)        |
 | `requirements.txt` | Libraries to install                                                                               |
 | `contributions/`  | Individual group member contributions                                                               |
 
@@ -400,3 +402,66 @@ Account features include:
 * Limited login attempts.
 * Password hashing.
 The application stores password hashes rather than plain-text passwords.
+
+## Project 4 – School Data Pipeline
+The Project 4 part of the repository cleans real, messy public data and turns it into one database:
+the 2023/24 school performance tables of England (Department for Education), five CSV files with one row per school.
+
+**Pipeline:** raw CSV → one cleaning function per file → merge on the school ID `urn` → SQLite (`schools.db`) → web pages.
+
+### Data
+The raw files are not in the repository (`data/` is in `.gitignore`). Put the five CSV files in a `data/` folder in the repository root:
+
+| File | Content |
+| ---- | ------- |
+| `england_school_information.csv` | Every school once: name, address, type, status, open/close dates |
+| `england_census.csv` | Pupil numbers |
+| `england_abs.csv` | Absence |
+| `england_ks4.csv` | KS4 (GCSE) results, 429 columns |
+| `england_ks4-pupdest.csv` | Pupil destinations after KS4 |
+
+Source: [DfE, Historic accountability data, 2023-24](https://explore-education-statistics.service.gov.uk/find-statistics/historic-accountability-data/2025/explore).
+
+### Running
+On macOS with Homebrew Python, install the libraries in a virtual environment:
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+```
+Then, from the repository root:
+```bash
+python p4/pipeline.py             # clean -> merge -> SQLite -> report
+python p4/dashboard/app.py        # dashboard: http://127.0.0.1:5000
+python p4/pipeline_page.py        # bonus, pipeline interface: http://127.0.0.1:5001/pipeline
+python p4/parquet_write.py        # bonus, Parquet (then python p4/parquet_read.py)
+```
+`pipeline.py` must run first: the dashboard and the pipeline interface read the database it writes.
+
+### Pipeline steps
+| Step | File | Function | Rows in | Rows out |
+| ---- | ---- | -------- | ------: | -------: |
+| School information | `p4/clean_school_info.py` | `clean_school_info()` | 25,547 | 25,547 |
+| Census | `p4/clean_census.py` | `clean_census()` | 24,447 | 24,444 |
+| Absence | `p4/clean_abs.py` | `clean_abs()` | 21,321 | 21,318 |
+| KS4 rows | `p4/clean_ks4_rows.py` | `clean_ks4_rows()` | 5,864 | 5,709 |
+| KS4 values | `p4/clean_ks4_values.py` | `clean_ks4_values()` | 5,709 | 5,709 |
+| Pupil destinations | `p4/clean_pupdest.py` | `clean_pupdest()` | 4,134 | 3,983 |
+| Merge | `p4/merge_tables.py` | `merge_schools()` | 5 tables | 25,547 schools × 131 columns |
+| SQLite | `p4/pipeline.py` | `save_to_sqlite()` | | 6 tables |
+
+Rules shared by every cleaning function: column names in lower case, `urn` as a unique integer, codes such as `SUPP`, `NE`, `NP` and `NA` become missing values (never 0), and every function checks its result with `assert`.
+
+**Merge:** `school_information` is the base, because it lists every school once. The other tables are joined with `how="left"`, `validate="one_to_one"` and `indicator` (`in_census`, `in_abs`, `in_ks4`, `in_pupdest`). 716 census rows and 2 absence rows have no match: the school information file does not list nurseries or alternative provision schools. They stay in their own tables.
+
+Every problem, number and decision is in [`p4/CLEANING_REPORT.md`](p4/CLEANING_REPORT.md).
+
+### Output
+* `data/processed/schools.db` – SQLite: `school_info`, `census`, `abs`, `ks4`, `pupdest` (cleaned) and `schools` (merged), each with a unique index on `urn`.
+* `data/processed/schools.csv` – the merged table.
+* `data/processed/pipeline_report.json` – rows in, rows out and time of every step.
+
+### Web pages
+* **Dashboard** (`p4/dashboard/app.py`): filter by local authority, school status counts, an absence chart and absence vs Attainment 8.
+* **Pipeline interface** (bonus, `p4/pipeline_page.py`): the pipeline as a flow, a **Run** button that shows every step finishing, every SQLite table with paging, sorting and search, school search with a profile grouped by source table, and the list of checks.
+* **Parquet** (bonus, `p4/parquet_write.py`, `p4/parquet_read.py`): the cleaned KS4 table as Parquet (11.5 MB → 3.3 MB); reading 7 columns with a filter is about 36–48× faster than reading the CSV.
